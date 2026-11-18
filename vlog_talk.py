@@ -23,22 +23,14 @@ OUT_W, OUT_H = 1080, 1920
 FPS = 30
 SCENE = "通用"
 
-# 音色方案：
-#   "multi"    = 每句不同音色（4 种）
-#   "natural"  = 统一晓晓 + 稍慢语速，最接近真人叙事（推荐）
-VOICE_MODE = "natural"
-
-# 每句单独指定音色（VOICE_MODE="multi" 时用）
-VOICES = [
-    "zh-CN-XiaoxiaoNeural",   # 晓晓 女·温柔
-    "zh-CN-YunxiNeural",      # 云希 男·阳光
-    "zh-CN-XiaoyiNeural",     # 晓伊 女·甜美
-    "zh-CN-YunjianNeural",    # 云健 男·磁性
-]
-# 自然叙事参数（VOICE_MODE="natural" 时用）
-NARRATE_VOICE = "zh-CN-XiaoxiaoNeural"
-NARRATE_RATE = "-8%"      # 稍慢，留出呼吸感
-NARRATE_PITCH = "-2Hz"    # 略低，更沉稳自然
+# 音色/语速统一从 settings.json 读（唯一真相源）
+import config_store as _cfg
+_V = _cfg.load().get("voice", {})
+VOICE_MODE = _V.get("mode", "natural")       # natural=自然叙事 / multi=每句不同
+VOICES = _V.get("multi", ["zh-CN-XiaoxiaoNeural"])  # multi 模式用
+NARRATE_VOICE = _V.get("voice", "zh-CN-XiaoxiaoNeural")
+NARRATE_RATE = _V.get("rate", "-8%")         # 稍慢，留出呼吸感
+NARRATE_PITCH = _V.get("pitch", "-2Hz")      # 略低，更沉稳自然
 LINES = [
     "当灯光亮起，每一次开口都值得被【认真】倾听。",
     "镜头前的从容，来自背后无数次的【练习】。",

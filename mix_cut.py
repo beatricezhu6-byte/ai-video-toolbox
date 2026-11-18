@@ -22,7 +22,12 @@ if not hasattr(Image, "ANTIALIAS"):
     Image.ANTIALIAS = Image.LANCZOS
 
 # ===== 可调参数 =====
-VOICE = "zh-CN-XiaoxiaoNeural"   # 女声晓晓；男声: zh-CN-YunxiNeural / YunyangNeural
+# 音色统一从 settings.json 读（唯一真相源）；环境/调用方传参可覆盖
+import config_store as _cfg
+_V = _cfg.load().get("voice", {})
+VOICE = _V.get("voice", "zh-CN-XiaoxiaoNeural")
+VOICE_RATE = _V.get("rate") if _V.get("mode") == "natural" else None
+VOICE_PITCH = _V.get("pitch") if _V.get("mode") == "natural" else None
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"}
 OUT_W, OUT_H = 1280, 720          # 统一输出分辨率（16:9）
 FPS = 24
@@ -196,7 +201,8 @@ def main():
         import ass_render
         plain, _ = ass_render.parse_marked(line)   # 配音用纯文本，不念出【】
         print(f"[{i+1}/{len(lines)}] 配音: {plain[:30]}...")
-        audio_path = tts_line(plain, str(tmp / f"a{i}.mp3"))
+        audio_path = tts_line(plain, str(tmp / f"a{i}.mp3"),
+                              voice=VOICE, rate=VOICE_RATE, pitch=VOICE_PITCH)
         if not audio_path:
             continue
 

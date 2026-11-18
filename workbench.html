@@ -141,11 +141,23 @@ summary::-webkit-details-marker{color:var(--accent)}
           <div><label>字幕场景</label><select id="mscene"><option>通用</option><option>知识</option><option>情感</option><option>商务</option><option>文艺</option></select></div>
           <div><label>匹配模式</label><select id="mmode"><option value="shunxu">按顺序</option><option value="zhineng">智能匹配</option></select></div>
         </div>
+        <details style="margin-top:10px">
+          <summary style="cursor:pointer;color:var(--muted);font-size:13px">配音音色设置</summary>
+          <div class="row" style="margin-top:10px">
+            <div><label>方案</label><select id="vmode"><option value="natural">自然叙事（推荐）</option><option value="multi">每句不同音色</option></select></div>
+            <div><label>音色</label><select id="vvoice"></select></div>
+          </div>
+          <div class="row">
+            <div><label>语速 <span id="rv">-8%</span></label><input type="range" id="vrate" min="-30" max="30" step="1" value="-8" style="width:100%"></div>
+            <div><label>音调 <span id="pv">-2Hz</span></label><input type="range" id="vpitch" min="-20" max="20" step="1" value="-2" style="width:100%"></div>
+          </div>
+          <div class="actions"><button class="ghost" onclick="saveSettings()">保存音色设置</button></div>
+        </details>
         <div class="actions">
           <button onclick="saveScript()">保存文案</button>
           <button onclick="runMix()">开始生成</button>
         </div>
-        <div class="note">场景可选：通用/知识/情感/商务/文艺，字体字号颜色各不同。配音优先在线音色，波动时自动切本地语音。</div>
+        <div class="note">音色/语速设置保存在 settings.json，真人视频解说(vlog_talk.py)也用同一份。配音优先在线音色，波动时自动切本地语音。</div>
       </div>
     </div>
     <div class="card">
@@ -207,6 +219,14 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
 const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog'};
 const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat'};
 let curKind='vlog_v';
+const VOICES=[
+  ['zh-CN-XiaoxiaoNeural','晓晓·温柔女'],['zh-CN-YunxiNeural','云希·阳光男'],
+  ['zh-CN-XiaoyiNeural','晓伊·甜美女'],['zh-CN-YunjianNeural','云健·磁性男'],
+  ['zh-CN-YunyangNeural','云扬·播报男'],['zh-CN-liaoning-XiaobeiNeural','晓北·东北话'],
+  ['zh-CN-shaanxi-XiaoniNeural','晓妮·陕西话'],['zh-TW-HsiaoChenNeural','晓晨·台湾女'],
+  ['zh-HK-HiuMaanNeural','曉曼·香港女']
+];
+let SETTINGS={};
 
 async function run(kind,params){
   curKind=kind;
@@ -297,7 +317,53 @@ async function saveScript(){
   await fetch('/api/script',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:$('script').value})});
   alert('文案已保存');
 }
-loadClips(); loadOutputs(); loadScript();
+// ===== 统一配置：settings.json 是唯一真相源 =====
+async function loadSettings(){
+  SETTINGS=await (await fetch('/api/settings')).json();
+  const v=(SETTINGS.vlog||{}), vo=(SETTINGS.voice||{}), su=(SETTINGS.subtitle||{});
+  // VLOG 页
+  if($('bgmvol')&&v.bgm_vol!==undefined){$('bgmvol').value=v.bgm_vol;$('bgmv').textContent=v.bgm_vol;}
+  if($('transition')&&v.transition!==undefined){$('transition').value=v.transition;$('transv').textContent=v.transition;}
+  if($('maxclip')&&v.max_clip!==undefined){$('maxclip').value=v.max_clip;$('maxv').textContent=v.max_clip;}
+  if($('vsort')&&v.sort_by){$('vsort').value=v.sort_by;}
+  if($('vsmart'))$('vsmart').checked=!!v.smart_crop;
+  if($('vloud'))$('vloud').checked=!!v.loud_norm;
+  if($('vtrim'))$('vtrim').checked=!!v.auto_trim;
+  // 文案页
+  if($('mscene')&&su.scene)$('mscene').value=su.scene;
+  if($('vmode')&&vo.mode)$('vmode').value=vo.mode;
+  if($('vvoice')){
+    $('vvoice').innerHTML=VOICES.map(([id,label])=>`<option value="${id}">${label}</option>`).join('');
+    if(vo.voice)$('vvoice').value=vo.voice;
+  }
+  if($('vrate')&&vo.rate!==undefined){const n=parseInt(vo.rate)||0;$('vrate').value=n;$('rv').textContent=vo.rate;}
+  if($('vpitch')&&vo.pitch!==undefined){const n=parseInt(vo.pitch)||0;$('vpitch').value=n;$('pv').textContent=vo.pitch;}
+  // 滑块联动
+  if($('vrate'))$('vrate').oninput=()=>{const n=+$('vrate').value;$('rv').textContent=(n>=0?'+':'')+n+'%';};
+  if($('vpitch'))$('vpitch').oninput=()=>{const n=+$('vpitch').value;$('pv').textContent=(n>=0?'+':'')+n+'Hz';};
+}
+function collectSettings(){
+  SETTINGS.vlog=SETTINGS.vlog||{}; SETTINGS.voice=SETTINGS.voice||{}; SETTINGS.subtitle=SETTINGS.subtitle||{};
+  const vr=+$('vrate').value, vp=+$('vpitch').value;
+  SETTINGS.vlog.bgm_vol=+$('bgmvol').value;
+  SETTINGS.vlog.transition=+$('transition').value;
+  SETTINGS.vlog.max_clip=+$('maxclip').value;
+  SETTINGS.vlog.sort_by=$('vsort').value;
+  SETTINGS.vlog.smart_crop=$('vsmart').checked;
+  SETTINGS.vlog.loud_norm=$('vloud').checked;
+  SETTINGS.vlog.auto_trim=$('vtrim').checked;
+  SETTINGS.subtitle.scene=$('mscene').value;
+  SETTINGS.voice.mode=$('vmode').value;
+  SETTINGS.voice.voice=$('vvoice').value;
+  SETTINGS.voice.rate=(vr>=0?'+':'')+vr+'%';
+  SETTINGS.voice.pitch=(vp>=0?'+':'')+vp+'Hz';
+  return SETTINGS;
+}
+async function saveSettings(){
+  await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:collectSettings()})});
+  alert('音色/字幕设置已保存到 settings.json');
+}
+loadClips(); loadOutputs(); loadScript(); loadSettings();
 </script>
 </body>
 </html>

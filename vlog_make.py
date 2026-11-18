@@ -27,24 +27,28 @@ from moviepy.editor import (
 )
 
 # ===== 可调参数 =====
+# 默认值统一从 settings.json 读（唯一真相源）；命令行/环境变量传的值优先。
+import config_store as _cfg
+_C = _cfg.load().get("vlog", {})
+
 VERTICAL = True          # 竖屏 9:16（1080x1920）；False=保持素材横屏比例
 OUT_W, OUT_H = 1080, 1920
 FPS = 30
 KEEP_AUDIO = True        # 保留每段素材原声
-BGM_VOL = 0.15           # BGM 音量（垫在原声下）
-TRANSITION = 0.5         # 片段间叠化转场秒数，0=硬切
-MAX_CLIP = 15            # 单段素材最长秒数（0=不限制）
-SORT_BY = "time"         # time=拍摄/修改时间 / name=文件名
+BGM_VOL = _C.get("bgm_vol", 0.15)       # BGM 音量（垫在原声下）
+TRANSITION = _C.get("transition", 0.5)  # 片段间叠化转场秒数，0=硬切
+MAX_CLIP = _C.get("max_clip", 15)       # 单段素材最长秒数（0=不限制）
+SORT_BY = _C.get("sort_by", "time")     # time=拍摄时间 / name=文件名
 FADE_IN = 0.5            # 开头淡入
 FADE_OUT = 0.8           # 结尾淡出
-SMART_CROP = True        # 智能裁剪：检测人物位置，竖屏裁剪跟着人走
-AUTO_TRIM = False        # 自动剔除长静音段（默认关，需先看效果）
-LOUDNESS_NORM = True     # 响度统一到 -14 LUFS（短视频标准），解决音量忽大忽小
+SMART_CROP = _C.get("smart_crop", True)   # 智能裁剪：跟着人脸走
+AUTO_TRIM = _C.get("auto_trim", False)    # 自动剔除长静音段
+LOUDNESS_NORM = _C.get("loud_norm", True) # 响度统一到 -14 LUFS
 TARGET_LUFS = -14
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"}
 # ====================
 
-# 工作台可通过环境变量覆盖参数（命令行/直接跑不受影响）
+# 环境变量覆盖（工作台 UI 传参；命令行直接跑时用 settings.json 的值）
 def _env(name, cast, default):
     v = os.environ.get(name)
     if v is None or v == "":

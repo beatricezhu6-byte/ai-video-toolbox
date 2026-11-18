@@ -217,6 +217,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/readscript":
             f = ROOT / "mixcut/script.txt"
             self._json({"ok": True, "content": f.read_text(encoding="utf-8") if f.exists() else ""})
+        elif path == "/api/settings":
+            import config_store
+            self._json(config_store.load())
         elif path.startswith("/video/"):
             # /video/{folder}/{name}
             parts = path[len("/video/"):].split("/", 1)
@@ -298,6 +301,15 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=run_task,
                              args=(cmds[kind], names[kind], extra_env), daemon=True).start()
             self._json({"ok": True})
+        elif path == "/api/settings":
+            # 保存统一配置（唯一真相源 settings.json）
+            import config_store
+            cfg = data.get("config", {})
+            if isinstance(cfg, dict):
+                config_store.save(cfg)
+                self._json({"ok": True})
+            else:
+                self._json({"ok": False, "msg": "配置格式错误"}, 400)
         elif path == "/api/script":
             # 保存文案
             content = data.get("content", "")

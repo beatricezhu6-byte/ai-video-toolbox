@@ -1,0 +1,23 @@
+{
+  "vlog": {
+    "bgm_vol": 0.15,
+    "transition": 0.5,
+    "max_clip": 15,
+    "sort_by": "time",
+    "smart_crop": true,
+    "loud_norm": true,
+    "auto_trim": false
+  },
+  "voice": {
+    "mode": "natural",
+    "voice": "zh-CN-XiaoxiaoNeural",
+    "rate": "-8%",
+    "pitch": "-2Hz",
+    "multi": [
+      "zh-CN-XiaoxiaoNeural"
+    ]
+  },
+  "subtitle": {
+    "scene": "通用"
+  }
+}
