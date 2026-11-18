@@ -1,0 +1,265 @@
+# -*- coding: utf-8 -*-
+"""智能混剪 v2：文案 + 多段素材 -> 统一分辨率 + 高级字幕 + 配音成片。
+用法: python mix_cut.py <文案.txt> <素材文件夹> [顺序|智能]
+每条文案：一行一段 -> 一句配音 + 一段画面 + 一条字幕。
+"""
+import sys
+import os
+import re
+import asyncio
+import tempfile
+from pathlib import Path
+
+import edge_tts
+from moviepy.editor import (
+    VideoFileClip, AudioFileClip, ImageClip,
+    concatenate_videoclips, concatenate_audioclips, CompositeVideoClip,
+)
+from PIL import Image, ImageDraw, ImageFont
+
+# 兼容补丁：Pillow 10 移除了 ANTIALIAS，moviepy 1.0.3 的 resize 仍在使用
+if not hasattr(Image, "ANTIALIAS"):
+    Image.ANTIALIAS = Image.LANCZOS
+
+# ===== 可调参数 =====
+VOICE = "zh-CN-XiaoxiaoNeural"   # 女声晓晓；男声: zh-CN-YunxiNeural / YunyangNeural
+VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"}
+OUT_W, OUT_H = 1280, 720          # 统一输出分辨率（16:9）
+FPS = 24
+FONT_PATH = r"C:\Windows\Fonts\msyhbd.ttc"   # 微软雅黑粗体
+FONT_SIZE = 62                    # 字号（抖音风偏大）
+SUB_BOTTOM = 68                   # 字幕距底部像素
+STROKE = 6                        # 描边粗细（抖音风粗描边）
+SUB_FADE = 0.35                   # 字幕淡入淡出秒数
+SUB_COLOR = (255, 235, 60, 255)   # 主色：抖音黄
+HL_COLOR = (255, 255, 255, 255)   # 强调色：念到后半句变白（黄字里跳白更醒目）
+HL_AT = 0.55                      # 从第 55% 时间开始变色
+USE_ASS = True                    # 专业逐字高亮字幕（ASS+libass），需 ffmpeg_libass.exe
+# ====================
+
+
+def tts_line(text, out_audio, voice=None, rate=None, pitch=None, volume=None):
+    """配音：优先 edge-tts（在线自然音色），失败自动切系统本地 Huihui（离线）。
+    voice 指定音色；rate/pitch/volume 调自然度（如 rate='-8%'、pitch='-2Hz'）。
+    不传则用默认值，保持原调用不变。返回实际音频路径，失败返回 None。"""
+    import time
+    use_voice = voice or VOICE
+    kw = {}
+    if rate: kw["rate"] = rate
+    if pitch: kw["pitch"] = pitch
+    if volume: kw["volume"] = volume
+    async def _run():
+        await edge_tts.Communicate(text, use_voice, **kw).save(out_audio)
+    for attempt in range(2):
+        try:
+            asyncio.run(_run())
+            if os.path.exists(out_audio) and os.path.getsize(out_audio) > 0:
+                return out_audio
+        except Exception:
+            pass
+        time.sleep(1)
+    try:                                             # 兜底：系统本地中文语音
+        import pyttsx3
+        engine = pyttsx3.init()
+        engine.setProperty("voice", r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices\Tokens\TTS_MS_ZH-CN_HUIHUI_11.0")
+        engine.setProperty("rate", 170)
+        wav = str(Path(out_audio).with_suffix(".wav"))
+        engine.save_to_file(text, wav)
+        engine.runAndWait()
+        if os.path.exists(wav) and os.path.getsize(wav) > 0:
+            print("       [在线配音不可用，已切本地语音]")
+            return wav
+    except Exception as e:
+        print(f"  [本地TTS也失败] {str(e)[:60]}")
+    return None
+
+
+def keyword_match(text, names):
+    tokens = set(re.findall(r"[\u4e00-\u9fa5]{2,}|[a-zA-Z]{2,}", text.lower()))
+    best_i, best_score = 0, -1
+    for i, name in enumerate(names):
+        score = sum(1 for t in tokens if t in name.lower())
+        if score > best_score:
+            best_score, best_i = score, i
+    return best_i
+
+
+def fit_clip(v, w=OUT_W, h=OUT_H):
+    """统一分辨率：等比放大到覆盖画面，再居中裁剪到 w×h。不变形、不留黑边。"""
+    vw, vh = v.size
+    if vw / vh > w / h:            # 素材更宽 -> 按高缩放，裁左右
+        nw, nh = int(vw * h / vh), h
+    else:                           # 素材更高 -> 按宽缩放，裁上下
+        nw, nh = w, int(vh * w / vw)
+    v = v.resize((nw, nh))
+    x, y = (nw - w) // 2, (nh - h) // 2
+    return v.crop(x1=x, y1=y, x2=x + w, y2=y + h)
+
+
+def wrap_text(text, font, draw, max_width):
+    """按像素宽度自动换行，避免标点落在行首。"""
+    no_start = "，。！？、；：）》」』】,.!?;:)]}"   # 不能出现在行首
+    lines, cur = [], ""
+    for ch in text:
+        if draw.textlength(cur + ch, font=font) > max_width and cur:
+            if ch in no_start:                     # 标点要跟着上一行走
+                lines.append(cur + ch)
+                cur = ""
+            else:
+                lines.append(cur)
+                cur = ch
+        else:
+            cur += ch
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def make_subtitle(text, out_png, color=(255, 255, 255, 255)):
+    """高级字幕：字 + 粗黑描边 + 投影，自动换行，返回字幕图高度。"""
+    font = ImageFont.truetype(FONT_PATH, FONT_SIZE)
+    probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    lines = wrap_text(text, font, probe, OUT_W - 160)
+    line_h = FONT_SIZE + 16
+    pad_y = 26
+    img_h = line_h * len(lines) + pad_y * 2
+    img = Image.new("RGBA", (OUT_W, img_h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    for i, ln in enumerate(lines):
+        x = (OUT_W - d.textlength(ln, font=font)) / 2
+        y = pad_y + i * line_h
+        d.text((x + 3, y + 5), ln, font=font, fill=(0, 0, 0, 170))       # 投影
+        d.text((x, y), ln, font=font, fill=color,
+               stroke_width=STROKE, stroke_fill=(0, 0, 0, 255))          # 描边字
+    img.save(out_png)
+    return img_h
+
+
+def _plain_sub(v, line, tmp, i, dur):
+    """回退字幕：白/黄两段变色（不依赖 ASS）。"""
+    import ass_render
+    line, _ = ass_render.parse_marked(line)     # 去掉【】
+    png_white = tmp / f"s{i}_w.png"
+    png_hl = tmp / f"s{i}_h.png"
+    sub_h = make_subtitle(line, str(png_white), color=(255, 255, 255, 255))
+    make_subtitle(line, str(png_hl), color=HL_COLOR)
+    t_hl = dur * HL_AT
+    seg_white = ImageClip(str(png_white), duration=t_hl).fadein(SUB_FADE)
+    seg_hl = ImageClip(str(png_hl), duration=dur - t_hl).fadeout(SUB_FADE)
+    from moviepy.editor import concatenate_videoclips as cat_img
+    sub = cat_img([seg_white, seg_hl])
+    return CompositeVideoClip(
+        [v, sub.set_position(("center", OUT_H - sub_h - SUB_BOTTOM))],
+        size=(OUT_W, OUT_H))
+
+
+def main():
+    if len(sys.argv) < 3:
+        print("Usage: python mix_cut.py <script.txt> <clips_dir> [shunxu|zhineng]")
+        return 1
+
+    script_path = Path(sys.argv[1])
+    media_dir = Path(sys.argv[2])
+    mode = sys.argv[3] if len(sys.argv) > 3 else "shunxu"
+
+    if not script_path.exists():
+        print("[X] 找不到文案文件:", script_path)
+        return 1
+    if not media_dir.is_dir():
+        print("[X] 找不到素材文件夹:", media_dir)
+        return 1
+
+    raw_lines = [l.strip() for l in script_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    # 第一行 #场景=xxx 用于选字幕风格，不参与配音
+    scene_name = None
+    if raw_lines and raw_lines[0].startswith("#场景="):
+        scene_name = raw_lines[0].split("=", 1)[1].strip()
+        raw_lines = raw_lines[1:]
+        print(f"字幕场景: {scene_name}")
+    lines = raw_lines
+    if not lines:
+        print("[X] 文案是空的")
+        return 1
+    clips = sorted([p for p in media_dir.iterdir() if p.suffix.lower() in VIDEO_EXT])
+    if not clips:
+        print("[X] 素材文件夹里没有视频")
+        return 1
+
+    print(f"文案 {len(lines)} 段 / 素材 {len(clips)} 段 / 模式 {mode} / 输出 {OUT_W}x{OUT_H}")
+    # 临时文件放工具箱内的短英文路径（AppData 临时目录含特殊字符，ffmpeg ass 滤镜会失败）
+    tmp = Path(__file__).parent / "_tmp"
+    tmp.mkdir(exist_ok=True)
+    # 不主动删旧临时文件（避免触发系统批量删除保护）；各文件用固定名覆盖写即可
+    used, video_parts, audio_parts = [], [], []
+
+    for i, line in enumerate(lines):
+        import ass_render
+        plain, _ = ass_render.parse_marked(line)   # 配音用纯文本，不念出【】
+        print(f"[{i+1}/{len(lines)}] 配音: {plain[:30]}...")
+        audio_path = tts_line(plain, str(tmp / f"a{i}.mp3"))
+        if not audio_path:
+            continue
+
+        if mode in ("智能", "zhineng"):
+            idx = keyword_match(line, [c.name for c in clips])
+            toks = re.findall(r"[\u4e00-\u9fa5]{2,}|[a-zA-Z]{2,}", line.lower())
+            if idx in used or not any(t in clips[idx].name.lower() for t in toks):
+                idx = next((k for k in range(len(clips)) if k not in used), idx % len(clips))
+        else:
+            idx = i % len(clips)
+        src = clips[idx]
+        used.append(idx)
+        print(f"       画面: {src.name}")
+
+        audio = AudioFileClip(audio_path)
+        dur = audio.duration
+        try:
+            v = VideoFileClip(str(src)).without_audio()
+        except Exception as e:
+            print(f"  [画面读取失败] {src.name}: {e}")
+            audio.close()
+            continue
+
+        if v.duration < dur:                       # 素材短就循环
+            from moviepy.editor import concatenate_videoclips as cat
+            v = cat([v] * (int(dur / v.duration) + 1))
+        v = fit_clip(v.subclip(0, dur))            # 统一分辨率
+
+        if USE_ASS:
+            # 专业逐字高亮：Whisper 字级时间戳 -> ASS 卡拉OK -> libass 烧录
+            print("       [专业逐字高亮字幕]")
+            import ass_render
+            raw = tmp / f"raw{i}.mp4"
+            burned = tmp / f"burned{i}.mp4"
+            v.write_videofile(str(raw), fps=FPS, codec="libx264", audio=False,
+                              logger=None)
+            try:
+                ass_render.burn(str(raw), audio_path, line, 0, str(burned),
+                                scene_name=scene_name)
+                final_part = VideoFileClip(str(burned))
+                video_parts.append(final_part)
+            except Exception as e:
+                print(f"  [ASS烧录失败，回退普通字幕] {str(e)[:60]}")
+                video_parts.append(_plain_sub(v, line, tmp, i, dur))
+        else:
+            video_parts.append(_plain_sub(v, line, tmp, i, dur))
+        audio_parts.append(audio)
+
+    if not video_parts:
+        print("[X] 没有可拼接的片段")
+        return 1
+
+    print("拼接中...")
+    final_video = concatenate_videoclips(video_parts, method="compose")
+    from moviepy.editor import concatenate_audioclips
+    final_audio = concatenate_audioclips(audio_parts)
+    final = final_video.set_audio(final_audio)
+
+    out = script_path.with_name(script_path.stem + "_final.mp4")
+    final.write_videofile(str(out), fps=FPS, codec="libx264", audio_codec="aac")
+    print("[OK] 输出:", out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

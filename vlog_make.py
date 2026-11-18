@@ -1,0 +1,370 @@
+# -*- coding: utf-8 -*-
+"""vlog 模式：一堆素材 -> 竖直屏成片（自动排序+原声+BGM+转场）。
+用法: python vlog_make.py [素材文件夹] [输出名]
+默认素材文件夹 = vlog/clips，输出 = vlog/vlog_final.mp4
+
+可选配置（脚本顶部）：
+  VERTICAL   True=竖屏9:16 / False=横屏原比例
+  KEEP_AUDIO True=保留素材原声 / False=静音
+  BGM_VOL    背景音乐音量(0~1)
+  TRANSITION 转场秒数(0=硬切)
+  MAX_CLIP   单段最长秒数(超了截取前段)
+  SORT_BY    'time'=拍摄时间/修改时间 / 'name'=文件名
+"""
+import sys
+import os
+import glob
+import subprocess
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+if not hasattr(Image, "ANTIALIAS"):
+    Image.ANTIALIAS = Image.LANCZOS
+from moviepy.editor import (
+    VideoFileClip, AudioFileClip, CompositeAudioClip,
+    concatenate_videoclips,
+)
+
+# ===== 可调参数 =====
+VERTICAL = True          # 竖屏 9:16（1080x1920）；False=保持素材横屏比例
+OUT_W, OUT_H = 1080, 1920
+FPS = 30
+KEEP_AUDIO = True        # 保留每段素材原声
+BGM_VOL = 0.15           # BGM 音量（垫在原声下）
+TRANSITION = 0.5         # 片段间叠化转场秒数，0=硬切
+MAX_CLIP = 15            # 单段素材最长秒数（0=不限制）
+SORT_BY = "time"         # time=拍摄/修改时间 / name=文件名
+FADE_IN = 0.5            # 开头淡入
+FADE_OUT = 0.8           # 结尾淡出
+SMART_CROP = True        # 智能裁剪：检测人物位置，竖屏裁剪跟着人走
+AUTO_TRIM = False        # 自动剔除长静音段（默认关，需先看效果）
+LOUDNESS_NORM = True     # 响度统一到 -14 LUFS（短视频标准），解决音量忽大忽小
+TARGET_LUFS = -14
+VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"}
+# ====================
+
+# 工作台可通过环境变量覆盖参数（命令行/直接跑不受影响）
+def _env(name, cast, default):
+    v = os.environ.get(name)
+    if v is None or v == "":
+        return default
+    try:
+        return cast(v)
+    except Exception:
+        return default
+
+BGM_VOL = _env("WB_BGM_VOL", float, BGM_VOL)
+TRANSITION = _env("WB_TRANSITION", float, TRANSITION)
+MAX_CLIP = _env("WB_MAX_CLIP", float, MAX_CLIP)
+SORT_BY = os.environ.get("WB_SORT_BY", SORT_BY)
+SMART_CROP = _env("WB_SMART_CROP", lambda x: x.lower() in ("1","true","yes","on"), SMART_CROP)
+AUTO_TRIM = _env("WB_AUTO_TRIM", lambda x: x.lower() in ("1","true","yes","on"), AUTO_TRIM)
+LOUDNESS_NORM = _env("WB_LOUD_NORM", lambda x: x.lower() in ("1","true","yes","on"), LOUDNESS_NORM)
+
+
+def get_ffmpeg():
+    here = Path(__file__).parent
+    full = here / "ffmpeg_libass.exe"
+    if full.exists():
+        return str(full)
+    return glob.glob(str(here / ".venv/Lib/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe"))[0]
+
+
+def shot_time(p):
+    """取素材拍摄时间：优先 EXIF/元数据，退回文件修改时间。"""
+    try:
+        r = subprocess.run(
+            [get_ffmpeg(), "-i", str(p)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        from datetime import datetime, timezone
+        info = r.stderr.decode("utf-8", "replace")
+        for line in info.splitlines():
+            if "creation_time" in line:
+                raw = line.split("creation_time", 1)[1].strip()
+                try:
+                    # 例：2026-11-17T02:10:21.000000Z -> 时间戳
+                    dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                    return dt.timestamp()
+                except Exception:
+                    return str(p.stat().st_mtime)
+    except Exception:
+        pass
+    return str(p.stat().st_mtime)
+
+
+def sort_clips(files):
+    if SORT_BY == "name":
+        return sorted(files)
+    return sorted(files, key=shot_time)
+
+
+def fit_frame(v):
+    """按输出尺寸等比铺满 + 居中裁剪；竖屏横屏都适用，不变形不留黑边。"""
+    vw, vh = v.size
+    scale = max(OUT_W / vw, OUT_H / vh)   # 取较大缩放，保证铺满
+    nw, nh = int(vw * scale), int(vh * scale)
+    v = v.resize((nw, nh))
+    x, y = (nw - OUT_W) // 2, (nh - OUT_H) // 2
+    return v.crop(x1=x, y1=y, x2=x + OUT_W, y2=y + OUT_H)
+
+
+def smart_crop(v, fps=None):
+    """智能裁剪：检测人脸，裁剪框跟着人物走（不是死居中），带平滑防抖。
+    检测每隔 N 帧做一次，中间线性插值，避免逐帧检测太慢。"""
+    import cv2
+    vw, vh = v.size
+    scale = max(OUT_W / vw, OUT_H / vh)
+    nw, nh = int(vw * scale), int(vh * scale)
+    v = v.resize((nw, nh))
+    if nw <= OUT_W:                       # 宽度刚好，没得移动，直接居中
+        return v.crop(x1=(nw-OUT_W)//2, y1=(nh-OUT_H)//2,
+                      x2=(nw-OUT_W)//2+OUT_W, y2=(nh-OUT_H)//2+OUT_H)
+
+    total = int(v.duration * (fps or v.fps or 24))
+    sample_step = max(1, int((fps or v.fps or 24) * 0.5))   # 每0.5秒检测一次
+    cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    centers = {}
+    for fi in range(0, total, sample_step):
+        t = min(fi / (fps or v.fps or 24), v.duration - 0.01)
+        try:
+            frame = v.get_frame(t)
+            gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY)
+            faces = cascade.detectMultiScale(gray, 1.15, 4, minSize=(40, 40))
+            if len(faces):
+                # 取最大的人脸
+                x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+                centers[fi] = x + w / 2
+        except Exception:
+            pass
+
+    center0 = nw / 2
+    if not centers:
+        print("    [未检测到人物，用居中裁剪]")
+        return v.crop(x1=(nw-OUT_W)//2, y1=(nh-OUT_H)//2,
+                      x2=(nw-OUT_W)//2+OUT_W, y2=(nh-OUT_H)//2+OUT_H)
+
+    keys = sorted(centers)
+    vals = [centers[k] for k in keys]
+    max_x = nw - OUT_W
+
+    def crop_at(t):
+        fi = t * (fps or v.fps or 24)
+        # 线性插值出当前帧的人脸中心
+        if fi <= keys[0]:   cx = vals[0]
+        elif fi >= keys[-1]: cx = vals[-1]
+        else:
+            for a, b in zip(keys, keys[1:]):
+                if a <= fi <= b:
+                    r = (fi - a) / (b - a) if b > a else 0
+                    cx = centers[a] * (1 - r) + centers[b] * r
+                    break
+        x = int(max(0, min(max_x, cx - OUT_W / 2)))
+        y = (nh - OUT_H) // 2
+        return v.get_frame(t)[y:y+OUT_H, x:x+OUT_W]
+
+    from moviepy.editor import VideoClip
+    out = VideoClip(crop_at, duration=v.duration)
+    out.fps = fps or v.fps or 24
+    print(f"    [人脸跟踪裁剪: 检测 {len(centers)} 个点]")
+    return out
+
+
+def find_silent_ranges(audio_path, min_silence=2.0, noise_db=-35):
+    """用 ffmpeg silencedetect 找出静音区间 [(start,end),...]。"""
+    ff = get_ffmpeg()
+    r = subprocess.run(
+        [ff, "-i", str(audio_path), "-af",
+         f"silencedetect=noise={noise_db}dB:d={min_silence}",
+         "-f", "null", "-"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+    )
+    info = r.stderr.decode("utf-8", "replace")
+    starts = [float(x) for x in __import__("re").findall(r"silence_start: ([\d.]+)", info)]
+    ends = [float(x) for x in __import__("re").findall(r"silence_end: ([\d.]+)", info)]
+    return list(zip(starts, ends))
+
+
+def trim_silence(v, min_silence=2.0, noise_db=-35, keep_edge=0.3):
+    """剔除素材中部的长静音段，保留头尾余量。整段静音则原样返回。
+    返回新的 clip（可能由多段拼成）。"""
+    import tempfile
+    if v.audio is None:
+        return v
+    # 把音频导出临时文件供检测
+    tmp = Path(__file__).parent / "vlog/_tmp" / f"detect_{id(v)}.wav"
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        v.audio.write_audiofile(str(tmp), fps=16000, logger=None)
+    except Exception:
+        return v
+    ranges = find_silent_ranges(tmp, min_silence, noise_db)
+    try: tmp.unlink()
+    except Exception: pass
+    if not ranges:
+        return v
+
+    # 计算要保留的区间：静音段前后各留 keep_edge 秒
+    cuts = []
+    prev_end = 0.0
+    for s, e in ranges:
+        cut_start = max(prev_end, s - keep_edge)
+        if cut_start > prev_end + 0.3:
+            cuts.append((prev_end, cut_start))
+        prev_end = min(v.duration, e + keep_edge)
+    if prev_end < v.duration - 0.3:
+        cuts.append((prev_end, v.duration))
+
+    if not cuts or len(cuts) == 1 and abs(cuts[0][1] - cuts[0][0] - v.duration) < 0.5:
+        return v
+
+    total_keep = sum(b - a for a, b in cuts)
+    if total_keep < v.duration * 0.3:   # 保留不足30%，可能整段静音，别剪
+        return v
+
+    from moviepy.editor import concatenate_videoclips
+    pieces = [v.subclip(a, b) for a, b in cuts]
+    print(f"    [剔除静音 {len(ranges)} 处, {v.duration:.1f}s->{total_keep:.1f}s]")
+    return concatenate_videoclips(pieces, method="chain")
+
+
+def normalize_loudness(video_path, target=-14):
+    """EBU R128 响度归一化（loudnorm 两步法），精确拉到目标 LUFS。
+    第一步测量 -> 第二步带 measured_* 精确归一化，原地替换音轨。"""
+    ff = get_ffmpeg()
+    import json, re
+    # 第一步：测量原始响度
+    r = subprocess.run(
+        [ff, "-i", str(video_path), "-af",
+         "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json",
+         "-f", "null", "-"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+    )
+    info = r.stderr.decode("utf-8", "replace")
+    m = re.search(r"\{\s*\"input_i\"\s*:.*?\}", info, re.S)
+    if not m:
+        print("  [响度测量失败，跳过]")
+        return False
+    try:
+        st = json.loads(m.group(0))
+        af = (f"loudnorm=I={target}:TP=-1.5:LRA=11:"
+              f"measured_I={st['input_i']}:measured_TP={st['input_tp']}:"
+              f"measured_LRA={st['input_lra']}:measured_thresh={st['input_thresh']}:"
+              f"offset={st['target_offset']}:print_format=summary")
+    except Exception as e:
+        print(f"  [响度参数解析失败] {e}")
+        return False
+    # 第二步：精确应用
+    tmp = Path(video_path).with_name("_loud_tmp.mp4")
+    r = subprocess.run(
+        [ff, "-y", "-i", str(video_path), "-af", af,
+         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(tmp)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+    )
+    if tmp.exists() and tmp.stat().st_size > 0:
+        os.replace(str(tmp), str(video_path))
+        return True
+    print("  [响度归一化失败]", r.stderr.decode("utf-8", "replace")[-200:])
+    return False
+
+
+def main():
+    global VERTICAL, OUT_W, OUT_H
+    media_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "vlog/clips"
+    out_name = sys.argv[2] if len(sys.argv) > 2 else "vlog_final.mp4"
+    # 第3个参数：方向 vertical(竖屏9:16) / horizontal(横屏16:9)，默认竖屏
+    orient = sys.argv[3] if len(sys.argv) > 3 else "vertical"
+    if orient.lower() in ("horizontal", "h", "横屏", "横"):
+        VERTICAL, OUT_W, OUT_H = False, 1920, 1080
+    else:
+        VERTICAL, OUT_W, OUT_H = True, 1080, 1920
+    stem, ext = os.path.splitext(out_name)
+    if not VERTICAL and "horizontal" not in stem:
+        out_name = stem + "_horizontal" + ext
+    out = Path(__file__).parent / "vlog" / out_name
+
+    if not media_dir.is_dir():
+        print("[X] 找不到素材文件夹:", media_dir)
+        return 1
+    files = [p for p in media_dir.iterdir() if p.suffix.lower() in VIDEO_EXT]
+    if not files:
+        print("[X] 素材文件夹里没有视频")
+        return 1
+
+    clips = sort_clips(files)
+    print(f"素材 {len(clips)} 段 / 排序={SORT_BY} / 竖屏={VERTICAL} / 原声={KEEP_AUDIO}")
+    for i, c in enumerate(clips):
+        print(f"  {i+1}. {c.name}")
+
+    tmp_dir = Path(__file__).parent / "vlog/_tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    # 不主动删旧临时文件（避免触发系统批量删除保护）；固定名覆盖写即可
+
+    parts = []
+    for i, src in enumerate(clips):
+        print(f"[{i+1}/{len(clips)}] 处理 {src.name} ...")
+        v = VideoFileClip(str(src))
+        if not KEEP_AUDIO:
+            v = v.without_audio()
+        if MAX_CLIP > 0 and v.duration > MAX_CLIP:
+            v = v.subclip(0, MAX_CLIP)
+        if AUTO_TRIM:
+            v = trim_silence(v)
+        if VERTICAL and SMART_CROP:
+            v = smart_crop(v, fps=FPS)   # 竖屏+人脸跟踪
+        else:
+            v = fit_frame(v)             # 横屏/普通：居中裁剪
+        parts.append(v)
+
+    print("拼接 + 转场中...")
+    if TRANSITION > 0 and len(parts) > 1:
+        # 用 padding 模式 concatenate，配合每段首景做交叉叠化
+        final_video = concatenate_videoclips(parts, method="compose",
+                                             padding=-TRANSITION)
+    else:
+        final_video = concatenate_videoclips(parts, method="chain")
+    final_video = final_video.set_fps(FPS)
+
+    # 音频：原声 + BGM 混音
+    audios = []
+    if KEEP_AUDIO:
+        for p in parts:
+            if p.audio is not None:
+                audios.append(p.audio)
+    bgm_path = media_dir.parent / "bgm.mp3"
+    if not bgm_path.exists():
+        bgm_path = Path(__file__).parent / "vlog/bgm.mp3"
+    if bgm_path.exists():
+        print(f"BGM: {bgm_path.name} (音量 {BGM_VOL})")
+        bgm = AudioFileClip(str(bgm_path)).volumex(BGM_VOL)
+        bgm = bgm.audio_loop(duration=final_video.duration)
+        audios.append(bgm)
+    if audios:
+        mixed = CompositeAudioClip(audios).set_duration(final_video.duration)
+        final_video = final_video.set_audio(mixed)
+
+    # 开头淡入 结尾淡出
+    if FADE_IN > 0:
+        final_video = final_video.fadein(FADE_IN)
+    if FADE_OUT > 0:
+        final_video = final_video.fadeout(FADE_OUT)
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    print("写出:", out)
+    final_video.write_videofile(str(out), fps=FPS, codec="libx264",
+                                audio_codec="aac", preset="medium")
+
+    # 响度统一（多段素材/BGM 音量拉平到标准）
+    if LOUDNESS_NORM:
+        print("响度统一中...")
+        if normalize_loudness(out, TARGET_LUFS):
+            print(f"  已归一化到 {TARGET_LUFS} LUFS")
+
+    print("[OK] 完成:", out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

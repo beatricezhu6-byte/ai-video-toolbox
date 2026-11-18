@@ -1,0 +1,352 @@
+# -*- coding: utf-8 -*-
+"""本地视频工作台后端：HTTP 服务 + 任务调度 + 实时日志。
+纯本地 127.0.0.1，不联网、不外传。前端 workbench.html。
+用法: python workbench.py  然后浏览器打开 http://127.0.0.1:8765
+"""
+import os
+import sys
+import json
+import threading
+import subprocess
+import time
+from pathlib import Path
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs, unquote
+
+ROOT = Path(__file__).parent
+PY = ROOT / ".venv/Scripts/python.exe"
+HOST, PORT = "127.0.0.1", 8765
+
+# 全局任务状态
+state = {
+    "running": False,
+    "task": None,
+    "logs": [],
+    "start": 0,
+    "returncode": None,
+    "result": None,     # ok / fail
+    "archive": None,    # 归档文件名
+}
+state_lock = threading.Lock()
+
+
+def log(line):
+    with state_lock:
+        state["logs"].append(line.rstrip("\r\n"))
+        if len(state["logs"]) > 500:
+            state["logs"] = state["logs"][-500:]
+
+
+def run_task(cmd, task_name, extra_env=None):
+    """后台跑一个子进程，实时把 stdout/stderr 收到日志。"""
+    with state_lock:
+        if state["running"]:
+            log("[X] 有任务正在运行，请等它结束")
+            return
+        state["running"] = True
+        state["task"] = task_name
+        state["logs"] = []
+        state["start"] = time.time()
+        state["returncode"] = None
+        state["result"] = None
+        state["archive"] = None
+    log(f"$ {task_name}")
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUNBUFFERED"] = "1"
+    if extra_env:
+        for k, v in extra_env.items():
+            if v is not None:
+                env[k] = str(v)
+    try:
+        p = subprocess.Popen(
+            cmd, cwd=str(ROOT), env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace",
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        # 常见报错 -> 人话提示
+        err_hints = [
+            ("NoAudioReceived", "配音服务临时不可用，已自动切换本地语音"),
+            ("TTS失败", "配音失败，已尝试自动重试"),
+            ("找不到素材", "素材文件夹里没有视频，请检查 vlog\\clips 或 mixcut\\clips"),
+            ("没有可拼接", "没有成功处理的片段，请检查素材和文案"),
+            ("画面读取失败", "有个素材视频打不开，已跳过该段"),
+            ("ffmpeg", "视频处理出错，请检查素材格式"),
+        ]
+        hinted = set()
+        for line in p.stdout:
+            # 过滤 moviepy 进度条的回车刷新，只留有意义的行
+            chunks = line.split("\r") if "\r" in line else [line]
+            for s in chunks:
+                s = s.strip()
+                if not s or ("%" in s and "it/s" in s):
+                    continue
+                log(s)
+                for key, hint in err_hints:
+                    if key in s and key not in hinted:
+                        log("  → " + hint)
+                        hinted.add(key)
+        p.wait()
+        with state_lock:
+            state["returncode"] = p.returncode
+        # 成片归档：复制到 projects/，带时间戳不覆盖，保留历史
+        import shutil
+        archive_map = {
+            "VLOG 竖屏成片": "vlog/vlog_final.mp4",
+            "VLOG 横屏成片": "vlog/vlog_final_horizontal.mp4",
+            "文案成片": "mixcut/script_final.mp4",
+        }
+        src = archive_map.get(task_name)
+        # 退出码1常是 moviepy 收尾删临时文件被拦，成片已写完——按文件有效判断
+        ok = p.returncode == 0 or (src and (ROOT / src).exists() and (ROOT / src).stat().st_size > 100000)
+        if src and ok:
+            f = ROOT / src
+            proj = ROOT / "projects"
+            proj.mkdir(exist_ok=True)
+            ts = time.strftime("%Y%m%d_%H%M%S")
+            prefix = "VLOG竖" if "竖屏" in task_name else ("VLOG横" if "横屏" in task_name else "文案")
+            dst = proj / f"{ts}_{prefix}.mp4"
+            try:
+                shutil.copy2(str(f), str(dst))
+                with state_lock:
+                    state["archive"] = dst.name
+                log(f"[归档] {dst.name}")
+            except Exception as e:
+                log(f"[归档失败] {e}")
+        with state_lock:
+            state["result"] = "ok" if ok else "fail"
+        log(f"[完成] {'成功' if ok else '失败'}")
+    except Exception as e:
+        log(f"[X] 启动失败: {e}")
+    finally:
+        with state_lock:
+            state["running"] = False
+
+
+def list_videos(folder):
+    d = ROOT / folder
+    if not d.is_dir():
+        return []
+    ext = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"}
+    out = []
+    for p in sorted(d.iterdir()):
+        if p.suffix.lower() in ext:
+            out.append({"name": p.name, "size": round(p.stat().st_size / 1048576, 1)})
+    return out
+
+
+def list_outputs():
+    """成片库：优先列 projects/ 里的历史归档，再补当前 vlog/mixcut 的最新成片。"""
+    out = []
+    seen = set()
+    # 历史归档
+    proj = ROOT / "projects"
+    if proj.is_dir():
+        for p in sorted(proj.glob("*.mp4")):
+            stat = p.stat()
+            out.append({
+                "name": p.name, "folder": "projects", "path": str(p),
+                "size": round(stat.st_size / 1048576, 1),
+                "time": time.strftime("%m-%d %H:%M", time.localtime(stat.st_mtime)),
+                "url": f"/video/projects/{p.name}",
+            })
+            seen.add(round(stat.st_size / 1048576, 1))
+    # 当前最新（若和归档不同则也列出）
+    for folder in ("vlog", "mixcut"):
+        d = ROOT / folder
+        if not d.is_dir():
+            continue
+        for name in ("vlog_final.mp4", "vlog_final_horizontal.mp4", "script_final.mp4"):
+            f = d / name
+            if not f.is_file():
+                continue
+            stat = f.stat()
+            out.append({
+                "name": name + " (最新)", "folder": folder, "path": str(f),
+                "size": round(stat.st_size / 1048576, 1),
+                "time": time.strftime("%m-%d %H:%M", time.localtime(stat.st_mtime)),
+                "url": f"/video/{folder}/{name}",
+            })
+    return sorted(out, key=lambda x: x["time"], reverse=True)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, data, code=200):
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _file(self, path, content_type):
+        if not path.exists():
+            self.send_error(404)
+            return
+        data = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Accept-Ranges", "bytes")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        path = u.path
+        if path in ("/", "/index.html"):
+            self._file(ROOT / "workbench.html", "text/html; charset=utf-8")
+        elif path == "/api/status":
+            with state_lock:
+                self._json({
+                    "running": state["running"], "task": state["task"],
+                    "logs": state["logs"][-80:], "returncode": state["returncode"],
+                    "result": state["result"], "archive": state["archive"],
+                    "elapsed": round(time.time() - state["start"], 1) if state["start"] else 0,
+                })
+        elif path == "/api/clips":
+            q = parse_qs(u.query)
+            folder = q.get("folder", ["vlog/clips"])[0]
+            self._json(list_videos(folder))
+        elif path == "/api/outputs":
+            self._json(list_outputs())
+        elif path == "/api/readscript":
+            f = ROOT / "mixcut/script.txt"
+            self._json({"ok": True, "content": f.read_text(encoding="utf-8") if f.exists() else ""})
+        elif path.startswith("/video/"):
+            # /video/{folder}/{name}
+            parts = path[len("/video/"):].split("/", 1)
+            if len(parts) == 2:
+                folder, name = parts
+                f = ROOT / folder / unquote(name)
+                if f.is_file() and ROOT in f.resolve().parents:
+                    # 支持 Range（视频拖动进度条）
+                    rng = self.headers.get("Range")
+                    data = f.read_bytes()
+                    if rng:
+                        try:
+                            start = int(rng.split("=")[1].split("-")[0])
+                            chunk = data[start:]
+                            self.send_response(206)
+                            self.send_header("Content-Type", "video/mp4")
+                            self.send_header("Content-Range", f"bytes {start}-{len(data)-1}/{len(data)}")
+                            self.send_header("Content-Length", str(len(chunk)))
+                            self.end_headers()
+                            self.wfile.write(chunk)
+                            return
+                        except Exception:
+                            pass
+                    self._file(f, "video/mp4")
+                else:
+                    self.send_error(404)
+            else:
+                self.send_error(404)
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        path = u.path
+        length = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(length).decode("utf-8") if length else "{}"
+        try:
+            data = json.loads(raw)
+        except Exception:
+            data = {}
+        if path == "/api/run":
+            kind = data.get("kind", "")
+            cmds = {
+                "vlog_v": [str(PY), "vlog_make.py", "vlog/clips", "vlog_final.mp4", "vertical"],
+                "vlog_h": [str(PY), "vlog_make.py", "vlog/clips", "vlog_final.mp4", "horizontal"],
+                "mix": [str(PY), "mix_cut.py", str(ROOT / "mixcut/script.txt"),
+                        str(ROOT / "mixcut/clips"), data.get("mode", "shunxu")],
+                "silence": [str(PY), "-m", "auto_editor", data.get("video", ""), "--margin", "0.2s"],
+                "autocut": [str(PY), "simple_cut.py", data.get("video", "")],
+            }
+            if kind not in cmds:
+                self._json({"ok": False, "msg": "未知任务"}, 400)
+                return
+            if kind in ("silence", "autocut") and not data.get("video"):
+                self._json({"ok": False, "msg": "请先填视频路径"}, 400)
+                return
+            names = {
+                "vlog_v": "VLOG 竖屏成片", "vlog_h": "VLOG 横屏成片",
+                "mix": "文案成片", "silence": "去静音", "autocut": "字幕剪辑",
+            }
+            # UI 传来的参数 -> 环境变量（vlog）
+            params = data.get("params", {}) or {}
+            extra_env = {}
+            for key, envname in (("bgm_vol", "WB_BGM_VOL"), ("transition", "WB_TRANSITION"),
+                                 ("max_clip", "WB_MAX_CLIP"), ("smart_crop", "WB_SMART_CROP"),
+                                 ("auto_trim", "WB_AUTO_TRIM"), ("loud_norm", "WB_LOUD_NORM")):
+                if key in params:
+                    extra_env[envname] = params[key]
+            if "sort_by" in params:
+                extra_env["WB_SORT_BY"] = params["sort_by"]
+            # 文案场景：写进 script.txt 第一行（保留其余内容）
+            if kind == "mix" and params.get("scene"):
+                sf = ROOT / "mixcut/script.txt"
+                if sf.exists():
+                    lines = sf.read_text(encoding="utf-8").splitlines()
+                    lines = [l for l in lines if not l.strip().startswith("#场景=")]
+                    sf.write_text("#场景=" + str(params["scene"]) + "\n" + "\n".join(lines),
+                                  encoding="utf-8")
+            threading.Thread(target=run_task,
+                             args=(cmds[kind], names[kind], extra_env), daemon=True).start()
+            self._json({"ok": True})
+        elif path == "/api/script":
+            # 保存文案
+            content = data.get("content", "")
+            (ROOT / "mixcut/script.txt").write_text(content, encoding="utf-8")
+            self._json({"ok": True})
+        elif path == "/api/readscript":
+            f = ROOT / "mixcut/script.txt"
+            self._json({"ok": True, "content": f.read_text(encoding="utf-8") if f.exists() else ""})
+        elif path == "/api/rename":
+            old, new = data.get("old", ""), data.get("new", "").strip()
+            f = ROOT / "projects" / old
+            if not new or "/" in new or "\\" in new or not f.is_file():
+                self._json({"ok": False, "msg": "参数无效"}, 400); return
+            if not new.lower().endswith(".mp4"):
+                new += ".mp4"
+            try:
+                f.rename(ROOT / "projects" / new)
+                self._json({"ok": True})
+            except Exception as e:
+                self._json({"ok": False, "msg": str(e)}, 400)
+        elif path == "/api/delete":
+            name = data.get("name", "")
+            f = ROOT / "projects" / name
+            if not f.is_file() or ROOT not in f.resolve().parents:
+                self._json({"ok": False, "msg": "文件无效"}, 400); return
+            try:
+                import send2trash
+                send2trash.send2trash(str(f))
+                self._json({"ok": True})
+            except Exception as e:
+                self._json({"ok": False, "msg": str(e)}, 400)
+        elif path == "/api/openfolder":
+            folder = data.get("folder", "projects")
+            d = ROOT / folder
+            d.mkdir(exist_ok=True)
+            try:
+                if os.name == "nt":
+                    os.startfile(str(d))
+                self._json({"ok": True})
+            except Exception as e:
+                self._json({"ok": False, "msg": str(e)}, 400)
+        else:
+            self.send_error(404)
+
+
+if __name__ == "__main__":
+    print(f"工作台已启动: http://{HOST}:{PORT}")
+    print("按 Ctrl+C 停止")
+    try:
+        ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    except KeyboardInterrupt:
+        print("\n已停止")

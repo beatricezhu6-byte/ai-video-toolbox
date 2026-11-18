@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>视频工作台</title>
+<style>
+:root{
+  --bg:#1a1613; --panel:#241e19; --panel2:#2c241d; --line:#3a3027;
+  --ink:#e8ded2; --ink2:#a99b8b; --ink3:#7d7063;
+  --accent:#c9a27a; --accent-d:#a8815a; --ok:#8fae7a; --err:#c47a6a;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.7 -apple-system,"Microsoft YaHei",sans-serif;padding:28px 20px 60px}
+.wrap{max-width:1180px;margin:0 auto}
+header{display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:26px}
+h1{font-size:24px;font-weight:600;letter-spacing:1px}
+h1 span{color:var(--accent)}
+.sub{color:var(--ink3);font-size:12px}
+.local{display:inline-flex;align-items:center;gap:6px;color:var(--ok);font-size:12px;border:1px solid var(--line);padding:3px 10px;border-radius:20px}
+.dot{width:6px;height:6px;background:var(--ok);border-radius:50%}
+.tabs{display:flex;gap:4px;margin-bottom:22px;border-bottom:1px solid var(--line)}
+.tab{background:none;border:none;color:var(--ink2);padding:10px 20px;cursor:pointer;font-size:14px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab:hover{color:var(--ink)}
+.tab.on{color:var(--accent);border-bottom-color:var(--accent)}
+.page{display:none}.page.on{display:block}
+.grid{display:grid;grid-template-columns:1fr 380px;gap:20px;align-items:start}
+@media(max-width:920px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:18px}
+.card h2{font-size:15px;font-weight:600;margin-bottom:4px;color:var(--ink)}
+.card .hint{color:var(--ink3);font-size:12px;margin-bottom:16px}
+label{display:block;color:var(--ink2);font-size:12px;margin:14px 0 6px}
+select,textarea,input[type=text]{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:9px 11px;font:13px/1.6 inherit;outline:none}
+select:focus,textarea:focus,input:focus{border-color:var(--accent-d)}
+textarea{resize:vertical;min-height:150px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.row{display:flex;gap:10px;align-items:center}
+.row>*{flex:1}
+button{background:var(--accent);color:#1a1613;border:none;border-radius:6px;padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s}
+button:hover{background:var(--accent-d)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.ghost{background:transparent;color:var(--ink2);border:1px solid var(--line)}
+button.ghost:hover{color:var(--ink);border-color:var(--accent-d)}
+.actions{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+.actions button{flex:0 0 auto}
+.note{background:var(--panel2);border-left:2px solid var(--accent-d);padding:10px 14px;color:var(--ink2);font-size:12px;border-radius:0 6px 6px 0;margin-top:14px}
+/* 日志 */
+.logbox{background:#15110e;border:1px solid var(--line);border-radius:8px;padding:14px;height:420px;overflow-y:auto;font:12px/1.65 ui-monospace,Consolas,monospace;color:var(--ink2);white-space:pre-wrap;word-break:break-all}
+.logbox .line{margin-bottom:1px}
+.status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink3);margin-bottom:10px}
+.status .badge{padding:2px 9px;border-radius:12px;background:var(--panel2);border:1px solid var(--line)}
+.status .badge.run{color:var(--accent);border-color:var(--accent-d)}
+.status .badge.done{color:var(--ok);border-color:var(--ok)}
+.status .badge.fail{color:var(--err);border-color:var(--err)}
+/* 成片库 */
+.outputs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.out{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer;transition:.15s}
+.out:hover{border-color:var(--accent-d)}
+.out video{width:100%;height:140px;background:#000;display:block;object-fit:cover}
+.out .meta{padding:10px 12px}
+.out .nm{font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.out .inf{font-size:11px;color:var(--ink3);margin-top:3px}
+.ops{display:flex;gap:6px;margin-top:8px}
+button.mini{background:var(--panel2);color:var(--ink2);border:1px solid var(--line);border-radius:4px;padding:3px 9px;font-size:11px;font-weight:400}
+button.mini:hover{color:var(--ink);border-color:var(--accent-d)}
+button.mini.danger:hover{color:var(--err);border-color:var(--err)}
+summary::-webkit-details-marker{color:var(--accent)}
+.player{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:18px}
+.player video{width:100%;max-height:460px;background:#000;border-radius:6px;display:block}
+.clip-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:5px 10px;font-size:12px;color:var(--ink2)}
+.empty{color:var(--ink3);font-size:12px;padding:14px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div><h1>视频<span>工作台</span></h1><div class="sub">本地私有 · 所有文件都不离开这台电脑</div></div>
+  <div class="local"><span class="dot"></span>本地运行中</div>
+</header>
+
+<div class="tabs">
+  <button class="tab on" data-p="vlog">VLOG 成片</button>
+  <button class="tab" data-p="mix">文案成片</button>
+  <button class="tab" data-p="tools">剪辑工具</button>
+  <button class="tab" data-p="lib">成片库</button>
+</div>
+
+<!-- VLOG -->
+<div class="page on" id="vlog">
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>碎片素材 → 成片</h2>
+        <div class="hint">素材放进 vlog\clips\，自动排序、保留原声、配 BGM、智能裁剪、加转场</div>
+        <label>输出方向</label>
+        <div class="row">
+          <select id="vdir"><option value="vlog_v">竖屏 9:16（抖音/小红书）</option><option value="vlog_h">横屏 16:9（B站/YouTube）</option></select>
+        </div>
+        <details style="margin-top:14px">
+          <summary style="cursor:pointer;color:var(--accent);font-size:12px">▸ 高级参数（可调音量/转场/裁剪）</summary>
+          <div class="row" style="margin-top:12px">
+            <div><label>BGM 音量 <span id="bgmv">0.15</span></label><input type="range" id="bgmvol" min="0" max="0.6" step="0.05" value="0.15" style="width:100%"></div>
+            <div><label>转场秒数 <span id="transv">0.5</span></label><input type="range" id="transition" min="0" max="1.5" step="0.1" value="0.5" style="width:100%"></div>
+          </div>
+          <div class="row">
+            <div><label>每段最长(秒) <span id="maxv">15</span></label><input type="range" id="maxclip" min="0" max="40" step="1" value="15" style="width:100%"></div>
+            <div><label>排序方式</label><select id="vsort"><option value="time">拍摄时间</option><option value="name">文件名</option></select></div>
+          </div>
+          <div class="row" style="margin-top:6px">
+            <label style="margin:0"><input type="checkbox" id="vsmart" checked style="width:auto"> 智能跟人裁剪</label>
+            <label style="margin:0"><input type="checkbox" id="vloud" checked style="width:auto"> 响度统一</label>
+            <label style="margin:0"><input type="checkbox" id="vtrim" style="width:auto"> 剔除长静音</label>
+          </div>
+        </details>
+        <div class="actions">
+          <button onclick="runVlog()">开始生成</button>
+          <button class="ghost" onclick="loadClips()">刷新素材</button>
+        </div>
+        <div id="vclips" class="clip-list"></div>
+        <div class="note">智能裁剪自动检测人物跟着走；响度统一让多段音量一致。可调参数在 vlog_make.py 顶部。</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>运行日志</h2>
+      <div class="status"><span id="vstat" class="badge">空闲</span><span id="velapsed"></span></div>
+      <div id="vlog" class="logbox">等待任务…</div>
+    </div>
+  </div>
+</div>
+
+<!-- 文案成片 -->
+<div class="page" id="mix">
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>文案 + 素材 → 配音成片</h2>
+        <div class="hint">每行一段文案；第一行可写 #场景=情感；关键词用【】包住突出</div>
+        <label>文案（自动保存到 mixcut\script.txt）</label>
+        <textarea id="script"></textarea>
+        <div class="row">
+          <div><label>字幕场景</label><select id="mscene"><option>通用</option><option>知识</option><option>情感</option><option>商务</option><option>文艺</option></select></div>
+          <div><label>匹配模式</label><select id="mmode"><option value="shunxu">按顺序</option><option value="zhineng">智能匹配</option></select></div>
+        </div>
+        <div class="actions">
+          <button onclick="saveScript()">保存文案</button>
+          <button onclick="runMix()">开始生成</button>
+        </div>
+        <div class="note">场景可选：通用/知识/情感/商务/文艺，字体字号颜色各不同。配音优先在线音色，波动时自动切本地语音。</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>运行日志</h2>
+      <div class="status"><span id="mstat" class="badge">空闲</span><span id="melapsed"></span></div>
+      <div id="mlog" class="logbox">等待任务…</div>
+    </div>
+  </div>
+</div>
+
+<!-- 工具 -->
+<div class="page" id="tools">
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>去静音</h2>
+        <div class="hint">删掉视频里的静音片段，文件在原地生成 _ALTERED 后缀</div>
+        <label>视频完整路径</label>
+        <input type="text" id="silvideo" placeholder="C:\path\to\video.mp4">
+        <div class="actions"><button onclick="run('silence')">开始处理</button></div>
+      </div>
+      <div class="card">
+        <h2>按字幕剪辑</h2>
+        <div class="hint">识别语音自动剪掉停顿/口误</div>
+        <label>视频完整路径</label>
+        <input type="text" id="acvideo" placeholder="C:\path\to\video.mp4">
+        <div class="actions"><button onclick="run('autocut')">开始处理</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>运行日志</h2>
+      <div class="status"><span id="tstat" class="badge">空闲</span><span id="telapsed"></span></div>
+      <div id="tlog" class="logbox">等待任务…</div>
+    </div>
+  </div>
+</div>
+
+<!-- 成片库 -->
+<div class="page" id="lib">
+  <div class="card">
+    <h2>成片预览</h2>
+    <div id="player" class="player" style="display:none"><video id="pv" controls></video></div>
+    <div id="outputs" class="outputs"></div>
+    <div class="actions">
+      <button class="ghost" onclick="loadOutputs()">刷新列表</button>
+      <button class="ghost" onclick="openFolder()">打开成片文件夹</button>
+    </div>
+  </div>
+</div>
+
+</div>
+<script>
+const $=id=>document.getElementById(id);
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
+  document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
+  t.classList.add('on'); $(t.dataset.p).classList.add('on');
+});
+const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog'};
+const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat'};
+let curKind='vlog_v';
+
+async function run(kind,params){
+  curKind=kind;
+  const body={kind};
+  if(kind==='mix'){body.mode=$('mmode').value;}
+  if(kind==='silence'){body.video=$('silvideo').value.trim();}
+  if(kind==='autocut'){body.video=$('acvideo').value.trim();}
+  if(params) body.params=params;
+  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json();
+  if(!d.ok){alert(d.msg||'启动失败');return;}
+  $(''+logIds[kind]).textContent='启动中…';
+}
+function runVlog(){
+  const b=(x)=>x.checked?'true':'false';
+  run($('vdir').value,{
+    bgm_vol:$('bgmvol').value, transition:$('transition').value,
+    max_clip:$('maxclip').value, sort_by:$('vsort').value,
+    smart_crop:b($('vsmart')), loud_norm:b($('vloud')), auto_trim:b($('vtrim'))
+  });
+}
+function runMix(){ run('mix',{scene:$('mscene').value}); }
+// 滑块数值联动
+['bgmvol:bgmv','transition:transv','maxclip:maxv'].forEach(pair=>{
+  const [id,lbl]=pair.split(':'); const el=$(id);
+  if(el) el.oninput=()=>$(lbl).textContent=el.value;
+});
+function setStat(kind,text,cls){
+  const el=$(statIds[kind]); el.textContent=text; el.className='badge '+cls;
+}
+async function poll(){
+  try{
+    const s=await (await fetch('/api/status')).json();
+    const box=$(logIds[s.task||curKind]||'vlog');
+    if(s.task){
+      box.textContent=s.logs.join('\n');
+      box.scrollTop=box.scrollHeight;
+      if(s.running){setStat(s.task,'运行中','run');}
+      else{
+        const ok=s.result==='ok' || (s.result===null && s.returncode===0);
+        setStat(s.task, ok?('已归档'):'失败', ok?'done':'fail');
+        if(ok){loadOutputs();}
+      }
+      const el=$( (s.task==='mix'?'melapsed':(s.task&&s.task.startsWith('vlog')?'velapsed':'telapsed')) );
+      if(el) el.textContent=s.elapsed?('用时 '+s.elapsed+'s'):'';
+    }
+  }catch(e){}
+}
+setInterval(poll,1000);
+
+async function loadClips(){
+  const list=await (await fetch('/api/clips?folder=vlog/clips')).json();
+  $('vclips').innerHTML=list.length?list.map(c=>`<span class="chip">${c.name} · ${c.size}MB</span>`).join(''):'<div class="empty">vlog\\clips\\ 里还没有素材</div>';
+}
+async function loadOutputs(){
+  const list=await (await fetch('/api/outputs')).json();
+  $('outputs').innerHTML=list.length?list.map(o=>`
+    <div class="out">
+      <div onclick="play('${o.url}')" style="cursor:pointer"><video src="${o.url}" muted preload="metadata"></video></div>
+      <div class="meta"><div class="nm">${o.name}</div><div class="inf">${o.size}MB · ${o.time}</div>
+      <div class="ops">
+        <button class="mini" onclick="play('${o.url}')">播放</button>
+        ${o.folder==='projects'?`<button class="mini" onclick="renameOut('${o.name.replace(/'/g,"\\'")}')">改名</button><button class="mini danger" onclick="delOut('${o.name.replace(/'/g,"\\'")}')">删除</button>`:''}
+      </div></div>
+    </div>`).join(''):'<div class="empty">还没有成片，先去生成一个</div>';
+}
+function play(url){$('pv').src=url;$('player').style.display='block';$('player').scrollIntoView({behavior:'smooth'});}
+async function renameOut(name){
+  const nn=prompt('新名字（不用带.mp4）:',name.replace('.mp4',''));
+  if(!nn)return;
+  const d=await (await fetch('/api/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({old:name,new:nn})})).json();
+  if(!d.ok)alert(d.msg||'改名失败'); loadOutputs();
+}
+async function delOut(name){
+  if(!confirm('删除「'+name+'」？会放进回收站，可恢复。'))return;
+  const d=await (await fetch('/api/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})})).json();
+  if(!d.ok)alert(d.msg||'删除失败'); loadOutputs();
+}
+async function openFolder(){
+  await fetch('/api/openfolder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder:'projects'})});
+}
+
+async function loadScript(){
+  const d=await (await fetch('/api/readscript')).json();
+  $('script').value=d.content||'';
+}
+async function saveScript(){
+  await fetch('/api/script',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:$('script').value})});
+  alert('文案已保存');
+}
+loadClips(); loadOutputs(); loadScript();
+</script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 自动剪辑工具箱 · 使用说明</title>
+<style>
+  :root{
+    --bg:#f6f2ec; --panel:#fffdf9; --ink:#3a3229; --ink2:#6b5e4f;
+    --line:#e5dccd; --accent:#8b6f47; --accent-soft:#f0e7d8; --code:#efe8dc;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.75;font-size:15px}
+  .wrap{max-width:820px;margin:0 auto;padding:56px 28px 90px}
+  .brand{font-size:12px;letter-spacing:.22em;color:var(--accent);text-transform:uppercase}
+  h1{font-size:30px;font-weight:600;margin:12px 0 8px;letter-spacing:.02em}
+  .sub{color:var(--ink2);margin:0 0 40px;font-size:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:26px 28px;margin:0 0 20px}
+  .card h2{font-size:18px;font-weight:600;margin:0 0 4px;display:flex;align-items:center;gap:10px}
+  .tag{font-size:11px;letter-spacing:.1em;padding:3px 9px;border-radius:20px;
+    background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .tag.gray{background:#ece7de;color:var(--ink2)}
+  .desc{color:var(--ink2);font-size:14px;margin:12px 0 18px}
+  ol{margin:0;padding-left:20px}
+  ol li{margin:9px 0}
+  code{background:var(--code);padding:2px 7px;border-radius:5px;font-size:13px;
+    font-family:Consolas,"Courier New",monospace;color:var(--accent)}
+  .note{background:var(--accent-soft);border-left:3px solid var(--accent);
+    padding:12px 16px;border-radius:0 8px 8px 0;font-size:13px;color:var(--ink2);margin-top:16px}
+  .foot{text-align:center;color:var(--ink2);font-size:12px;margin-top:44px;letter-spacing:.05em}
+  .kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;
+    padding:1px 6px;font-size:12px;background:#fff}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">Toolbox · 本地运行</div>
+  <h1>AI 自动剪辑工具箱</h1>
+  <p class="sub"><strong>推荐：双击桌面「视频工作台」</strong>——带界面的工作台，点按钮生成、看成片、调参数、管作品。全本地运行，私有化。<br>工作台亮点：成片自动按时间戳归档到 <code>projects\</code> 不再覆盖，可改名/删除(进回收站)/打开文件夹；VLOG页可展开「高级参数」直接调音量/转场/裁剪；文案页可选场景。<br>也可用老方式：双击「AI自动剪辑工具箱」弹菜单按数字选。</p>
+
+  <div class="card">
+    <h2><span class="tag">Vlog</span> 碎片素材 → 竖屏成片 <span class="tag gray">菜单选 6</span></h2>
+    <p class="desc"><strong>vlog 专用。</strong>一堆素材丢进去，自动按拍摄时间排好、保留原声、垫上 BGM、加转场，输出成片。<strong>竖屏横屏都能出</strong>，不用会剪辑。</p>
+    <ol>
+      <li>素材视频放进 <code>vlog\clips\</code></li>
+      <li>（可选）背景音乐命名 <code>bgm.mp3</code> 放进 <code>vlog\</code></li>
+      <li>菜单输入 <span class="kbd">6</span>，方向选 <code>v</code>（竖屏 9:16，抖音/小红书）或 <code>h</code>（横屏 16:9，B站/YouTube）</li>
+      <li>成片在 <code>vlog\vlog_final.mp4</code>（竖）或 <code>vlog_final_horizontal.mp4</code>（横）</li>
+    </ol>
+    <div class="note">智能裁剪：竖屏时自动检测人物，裁剪框跟着人走；响度统一：多段音量拉平不再忽大忽小。可调：BGM 音量、转场时长、每段最长秒数、智能裁剪/响度统一开关——改 <code>vlog_make.py</code> 顶部参数。详见 <code>vlog\使用说明.txt</code>。</div>
+  </div>
+
+  <div class="card">
+    <h2>文案 + 素材 → 配音成片 <span class="tag gray">菜单选 5</span></h2>
+    <p class="desc"><strong>你要的多素材合成。</strong>写一段文案、丢几段素材进去，自动生成配音、配画面、剪成一个成片。<strong>画面统一成 1280×720</strong>，配<strong>专业逐字高亮字幕</strong>（剪映/TikTok 同款：跟着配音逐字变黄、白字黑描边、自动分行、弹出动画），配音念出来。</p>
+    <ol>
+      <li>打开 <code>mixcut\script.txt</code>：<strong>第一行选场景</strong>如 <code>#场景=情感</code>，下面每行一段文案；想强调的词用 <code>【】</code> 包住</li>
+      <li>把你的视频素材放进 <code>mixcut\clips\</code> 文件夹</li>
+      <li>双击桌面工具箱，输入 <span class="kbd">5</span>，模式输入 <code>shunxu</code>（按顺序配）或 <code>zhineng</code>（按文件名关键词智能配）</li>
+      <li>等它跑完，成片在 <code>mixcut\script_final.mp4</code></li>
+    </ol>
+    <div class="note">场景可选：通用(黄字)/知识(青蓝)/情感(楷体)/商务(黑体)/文艺(宋体)，各场景字体字号颜色不同。<code>【关键词】</code>会变红加粗放大（不念出来）。想改样式：编辑 <code>字幕样式配置.py</code>。配音用微软在线语音，服务波动时自动切本地语音。</div>
+  </div>
+
+  <div class="card">
+    <h2>按字幕剪视频 · 一键版 <span class="tag gray">菜单选 2</span></h2>
+    <p class="desc">拖入视频就自动剪好：识别说话内容，删掉静音和空白，只留说话部分。全程不用改任何文件。</p>
+    <ol>
+      <li>双击桌面 <code>AI自动剪辑工具箱</code>，输入 <span class="kbd">2</span></li>
+      <li>把视频拖进窗口，回车</li>
+      <li>等它跑完，原视频目录出现 <code>_cut.mp4</code></li>
+    </ol>
+    <div class="note">首次用会下载语音模型（约 460MB），之后离线可用。本机 CPU 转录，长视频慢是正常的。</div>
+  </div>
+
+  <div class="card">
+    <h2>去静音 / 去废话 <span class="tag gray">菜单选 1</span></h2>
+    <p class="desc">不看内容，只按音量剪——删掉没声音的片段，几秒搞定。适合录屏、讲座快速处理。</p>
+    <ol>
+      <li>菜单输入 <span class="kbd">1</span></li>
+      <li>拖入视频，回车</li>
+      <li>输出 <code>_ALTERED</code> 文件</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>按字幕剪视频 · 手动版 <span class="tag gray">菜单选 3</span></h2>
+    <p class="desc">要逐句挑内容时用。转录后你勾选想留的句子，它按你选的剪。</p>
+    <ol>
+      <li>菜单输入 <span class="kbd">3</span>，拖入视频 → 生成 <code>.srt</code> 和 <code>.md</code></li>
+      <li>记事本打开 <code>.md</code>：要留的句子前 <code>- [ ]</code> 改 <code>- [x]</code>；<strong>开头 done editing 那行也要改成 <code>- [x]</code></strong>（不改不出片）</li>
+      <li>回菜单再选 <span class="kbd">3</span>，输入视频路径完成剪切</li>
+    </ol>
+  </div>
+
+  <div class="foot">免费开源 · 无需账号 · 仅混剪配音需联网 · 菜单选 4 打开本说明</div>
+</div>
+</body>
+</html>

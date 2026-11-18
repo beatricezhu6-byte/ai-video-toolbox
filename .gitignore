@@ -1,0 +1,28 @@
+# 虚拟环境 / 依赖
+.venv/
+__pycache__/
+*.pyc
+
+# 大体积二进制（超 GitHub 100MB 限制，用 fetch_ffmpeg.bat 下载）
+*.exe
+*.7z
+
+# 临时文件 / 日志 / 测试产物
+_tmp/
+*.log
+fp_*.png
+real_prev_*.png
+pexels_*.html
+字幕样张对比.png
+
+# 素材与成片（体积大，且含第三方素材）
+real_clips/
+vlog/clips/
+vlog/real_faces/
+vlog/_tmp/
+vlog/*.mp4
+vlog/*.mp3
+projects/
+mixcut/*.mp4
+mixcut/clips/
+TTS_Clone/*.7z
