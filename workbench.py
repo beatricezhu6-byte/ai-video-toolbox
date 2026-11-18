@@ -269,6 +269,8 @@ class Handler(BaseHTTPRequestHandler):
                         str(ROOT / "mixcut/clips"), data.get("mode", "shunxu")],
                 "silence": [str(PY), "-m", "auto_editor", data.get("video", ""), "--margin", "0.2s"],
                 "autocut": [str(PY), "simple_cut.py", data.get("video", "")],
+                "writer": [str(PY), "local_writer.py",
+                           data.get("folder", "vlog/clips"), data.get("topic", "一段日常vlog"), "4"],
             }
             if kind not in cmds:
                 self._json({"ok": False, "msg": "未知任务"}, 400)
@@ -279,6 +281,7 @@ class Handler(BaseHTTPRequestHandler):
             names = {
                 "vlog_v": "VLOG 竖屏成片", "vlog_h": "VLOG 横屏成片",
                 "mix": "文案成片", "silence": "去静音", "autocut": "字幕剪辑",
+                "writer": "本地AI写文案",
             }
             # UI 传来的参数 -> 环境变量（vlog）
             params = data.get("params", {}) or {}

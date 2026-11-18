@@ -135,6 +135,15 @@ summary::-webkit-details-marker{color:var(--accent)}
       <div class="card">
         <h2>文案 + 素材 → 配音成片</h2>
         <div class="hint">每行一段文案；第一行可写 #场景=情感；关键词用【】包住突出</div>
+        <details style="margin-bottom:10px">
+          <summary style="cursor:pointer;color:var(--muted);font-size:13px">本地AI写文案（不联网）</summary>
+          <div class="row" style="margin-top:10px">
+            <div><label>主题</label><input type="text" id="wtopic" value="一段日常vlog" placeholder="比如：秋天的城市漫步"></div>
+            <div><label>素材文件夹</label><input type="text" id="wfolder" value="vlog/clips" placeholder="相对工具箱目录"></div>
+          </div>
+          <div class="actions"><button class="ghost" onclick="runWriter()">让本地AI写文案</button></div>
+          <div class="note">用本机小模型根据素材名自动写解说并标红关键词，写完填到下面。首次需下载模型（见 LLMLocal\download.bat）。</div>
+        </details>
         <label>文案（自动保存到 mixcut\script.txt）</label>
         <textarea id="script"></textarea>
         <div class="row">
@@ -216,8 +225,8 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); $(t.dataset.p).classList.add('on');
 });
-const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog'};
-const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat'};
+const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog'};
+const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat'};
 let curKind='vlog_v';
 const VOICES=[
   ['zh-CN-XiaoxiaoNeural','晓晓·温柔女'],['zh-CN-YunxiNeural','云希·阳光男'],
@@ -232,6 +241,7 @@ async function run(kind,params){
   curKind=kind;
   const body={kind};
   if(kind==='mix'){body.mode=$('mmode').value;}
+  if(kind==='writer'){body.folder=$('wfolder').value.trim()||'vlog/clips';body.topic=$('wtopic').value.trim()||'一段日常vlog';}
   if(kind==='silence'){body.video=$('silvideo').value.trim();}
   if(kind==='autocut'){body.video=$('acvideo').value.trim();}
   if(params) body.params=params;
@@ -249,6 +259,7 @@ function runVlog(){
   });
 }
 function runMix(){ run('mix',{scene:$('mscene').value}); }
+function runWriter(){ run('writer'); }
 // 滑块数值联动
 ['bgmvol:bgmv','transition:transv','maxclip:maxv'].forEach(pair=>{
   const [id,lbl]=pair.split(':'); const el=$(id);
@@ -268,7 +279,7 @@ async function poll(){
       else{
         const ok=s.result==='ok' || (s.result===null && s.returncode===0);
         setStat(s.task, ok?('已归档'):'失败', ok?'done':'fail');
-        if(ok){loadOutputs();}
+        if(ok){loadOutputs(); if(s.task==='writer')loadScript();}
       }
       const el=$( (s.task==='mix'?'melapsed':(s.task&&s.task.startsWith('vlog')?'velapsed':'telapsed')) );
       if(el) el.textContent=s.elapsed?('用时 '+s.elapsed+'s'):'';

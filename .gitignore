@@ -3,9 +3,12 @@
 __pycache__/
 *.pyc
 
-# 大体积二进制（超 GitHub 100MB 限制，用 fetch_ffmpeg.bat 下载）
+# 大体积二进制（超 GitHub 100MB 限制，用对应 download.bat 下载）
 *.exe
 *.7z
+*.gguf
+*.zip
+LLMLocal/*.dll
 
 # 临时文件 / 日志 / 测试产物
 _tmp/
