@@ -9,16 +9,12 @@ import re
 import subprocess
 from pathlib import Path
 
+import env_boot  # 统一配好 ffmpeg PATH（Whisper 内部要用）
 import whisper
 import 字幕样式配置 as cfg
 import ass_render as ar
 
 ROOT = Path(__file__).parent
-
-# Whisper 内部用 subprocess 调 "ffmpeg"，需把带 ffmpeg.exe 的目录放进 PATH
-for _d in (str(ROOT / ".venv/Scripts"),):
-    if Path(_d).exists() and _d not in os.environ.get("PATH", ""):
-        os.environ["PATH"] = _d + os.pathsep + os.environ.get("PATH", "")
 
 
 def extract_audio(video, wav):

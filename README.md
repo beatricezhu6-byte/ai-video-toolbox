@@ -11,18 +11,24 @@
 - **本地网页工作台**：浏览器图形界面，点按钮跑任务、看实时日志、管理成片库。
 - **音色**：edge-tts 9 种中文音色（含方言）；自然叙事模式；附 GPT-SoVITS 真人克隆环境脚本。
 
-## 快速开始
+## 快速开始（一键）
 
-1. 装 Python 3.11，创建虚拟环境：
-   ```
-   python -m venv .venv
-   .venv\Scripts\pip install moviepy==1.0.3 edge-tts openai-whisper opencv-python-headless==4.10.0.84 numpy==1.26.4 pyttsx3 Pillow send2trash
-   ```
-2. 下载带 libass 的 ffmpeg（字幕烧录用），放到本目录并改名为 `ffmpeg_libass.exe`：
-   - 双击 `fetch_ffmpeg.bat` 自动下载解压，或
-   - 手动从 https://www.gyan.dev/ffmpeg/builds/ 下载 essentials 版，取 `bin/ffmpeg.exe`
-3. 启动工作台：双击桌面入口或运行 `启动工作台.vbs`，浏览器打开 `http://127.0.0.1:8765`。
-   （也可双击 `start.bat` 用命令行菜单）
+1. 先装 **Python 3.11**（安装时勾选 "Add Python to PATH"）。
+2. **双击 `一键安装.bat`**：自动建虚拟环境、装依赖（清华镜像）、下载带 libass 的 ffmpeg，最后自检。
+3. 自检全绿后，双击 **`启动工作台.vbs`**，浏览器打开 `http://127.0.0.1:8765`。
+
+任何一步出问题，双击 `check_env.py` 自检，它会逐项告诉你缺什么、怎么补。
+
+<details>
+<summary>手动安装（一键失败时用）</summary>
+
+```
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+```
+再运行 `fetch_ffmpeg.bat` 下载字幕烧录用的 ffmpeg。
+
+</details>
 
 ## 目录说明
 

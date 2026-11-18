@@ -7,6 +7,7 @@ import subprocess
 import glob
 from pathlib import Path
 
+import env_boot  # 统一配好 ffmpeg PATH（Whisper 内部 subprocess 要用）
 import whisper
 import re
 import 字幕样式配置 as cfg

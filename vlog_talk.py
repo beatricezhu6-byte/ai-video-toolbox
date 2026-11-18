@@ -6,10 +6,7 @@ import sys
 import os
 from pathlib import Path
 
-# Whisper 内部 subprocess 调 "ffmpeg"，把 venv 的 ffmpeg.exe 目录放进 PATH
-_D = Path(__file__).parent / ".venv/Scripts"
-if _D.exists() and str(_D) not in os.environ.get("PATH", ""):
-    os.environ["PATH"] = str(_D) + os.pathsep + os.environ.get("PATH", "")
+import env_boot  # 统一配好 ffmpeg PATH（Whisper 内部要用）
 
 from moviepy.editor import (
     VideoFileClip, AudioFileClip, concatenate_videoclips, concatenate_audioclips,
