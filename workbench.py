@@ -75,6 +75,7 @@ def run_task(cmd, task_name, extra_env=None):
             ("ffmpeg", "视频处理出错，请检查素材格式"),
         ]
         hinted = set()
+        made = {"path": None}   # 本次任务实际产物路径（从 [OK] 行抓），验收用它而非"最新文件"
         for line in p.stdout:
             # 过滤 moviepy 进度条的回车刷新，只留有意义的行
             chunks = line.split("\r") if "\r" in line else [line]
@@ -83,6 +84,10 @@ def run_task(cmd, task_name, extra_env=None):
                 if not s or ("%" in s and "it/s" in s):
                     continue
                 log(s)
+                if s.startswith("[OK]") and ".mp4" in s:
+                    tok = next((x for x in s.split() if x.lower().endswith(".mp4")), None)
+                    if tok:
+                        made["path"] = tok
                 for key, hint in err_hints:
                     if key in s and key not in hinted:
                         log("  → " + hint)
@@ -126,11 +131,13 @@ def run_task(cmd, task_name, extra_env=None):
                 log(f"[归档失败] {e}")
         # 一条龙：脚本自己写进 projects/，这里补验收（不重复归档）
         if task_name.startswith("一条龙"):
-            proj = ROOT / "projects"
-            newest = max(proj.glob("AI解说_*.mp4"), key=lambda x: x.stat().st_mtime, default=None) if proj.is_dir() else None
-            if newest:
-                good, msg = verify_video(newest)
-                log(f"[验收] {newest.name} {msg}" if good else f"[验收失败] {newest.name} {msg}")
+            target = Path(made["path"]) if made["path"] else None
+            if not target or not target.exists():
+                proj = ROOT / "projects"
+                target = max(proj.glob("AI解说_*.mp4"), key=lambda x: x.stat().st_mtime, default=None) if proj.is_dir() else None
+            if target and target.exists():
+                good, msg = verify_video(target)
+                log(f"[验收] {target.name} {msg}" if good else f"[验收失败] {target.name} {msg}")
                 ok = ok and good
         with state_lock:
             state["result"] = "ok" if ok else "fail"
@@ -140,6 +147,56 @@ def run_task(cmd, task_name, extra_env=None):
     finally:
         with state_lock:
             state["running"] = False
+
+
+def golden_path():
+    return ROOT / "golden" / "standard.mp4"
+
+
+def golden_status():
+    p = golden_path()
+    if not p.is_file():
+        return {"exists": False}
+    s = p.stat()
+    return {"exists": True, "name": p.name, "size": round(s.st_size / 1048576, 1),
+            "time": time.strftime("%m-%d %H:%M", time.localtime(s.st_mtime))}
+
+
+def set_golden(name):
+    """把成片库里的一条设为黄金样本（复制，不移动原片）。"""
+    src = ROOT / "projects" / name
+    if not src.is_file() or ROOT not in src.resolve().parents:
+        return False, "成片不存在"
+    good, msg = verify_video(src)
+    if not good:
+        return False, f"这条成片不合格，不能当样本：{msg}"
+    dst = golden_path()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    import shutil
+    shutil.copy2(str(src), str(dst))
+    return True, f"已设为黄金样本：{name}"
+
+
+def golden_check(name=None):
+    """拿当前标准片对比指定成片（默认最新）。返回报告文本。"""
+    std = golden_path()
+    if not std.is_file():
+        return "还没设黄金样本。去成片库点「设为样本」先设一条。"
+    if name:
+        test = ROOT / "projects" / name
+    else:
+        proj = ROOT / "projects"
+        test = max(proj.glob("*.mp4"), key=lambda x: x.stat().st_mtime, default=None) if proj.is_dir() else None
+    if not test or not Path(test).is_file():
+        return "成片库里没有可对比的视频。"
+    try:
+        r = subprocess.run([str(PY), str(ROOT / "golden_check.py"), str(std), str(test), "10"],
+                           cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, encoding="utf-8", errors="replace", timeout=180,
+                           creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+        return r.stdout.strip() or f"(无输出, 退出码 {r.returncode})"
+    except Exception as e:
+        return f"对比失败：{e}"
 
 
 def verify_video(path):
@@ -270,6 +327,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(list_videos(folder))
         elif path == "/api/outputs":
             self._json(list_outputs())
+        elif path == "/api/golden":
+            self._json(golden_status())
         elif path == "/api/readscript":
             f = ROOT / "mixcut/script.txt"
             self._json({"ok": True, "content": f.read_text(encoding="utf-8") if f.exists() else ""})
@@ -329,7 +388,8 @@ class Handler(BaseHTTPRequestHandler):
                 "writer": [str(PY), "local_writer.py",
                            data.get("folder", "vlog/clips"), data.get("topic", "一段日常vlog"), "4"],
                 "auto_vlog": [str(PY), "auto_vlog.py",
-                              data.get("folder", "vlog/clips"), data.get("topic", "一段日常vlog")],
+                              data.get("folder", "vlog/clips"), data.get("topic", "一段日常vlog")]
+                             + (["--resume"] if data.get("resume") else []),
             }
             if kind not in cmds:
                 self._json({"ok": False, "msg": "未知任务"}, 400)
@@ -372,6 +432,11 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=run_task,
                              args=(cmds[kind], names[kind], extra_env), daemon=True).start()
             self._json({"ok": True})
+        elif path == "/api/golden/set":
+            ok, msg = set_golden(data.get("name", ""))
+            self._json({"ok": ok, "msg": msg})
+        elif path == "/api/golden/check":
+            self._json({"ok": True, "report": golden_check(data.get("name") or None)})
         elif path == "/api/settings":
             # 保存统一配置（唯一真相源 settings.json）
             import config_store

@@ -96,8 +96,8 @@ summary::-webkit-details-marker{color:var(--accent)}
           <div><label>主题</label><input type="text" id="atopic" value="一段日常vlog" placeholder="比如：秋天的城市漫步"></div>
           <div><label>素材文件夹</label><input type="text" id="afolder" value="vlog/clips" placeholder="相对工具箱目录"></div>
         </div>
-        <div class="actions"><button onclick="runAuto()">一键生成（方向随素材）</button></div>
-        <div class="note">用本机小模型，写文案约30秒～2分钟。没装模型先运行 LLMLocal\download.bat。</div>
+        <div class="actions"><button onclick="runAuto()">一键生成（方向随素材）</button><button class="ghost" onclick="runAuto(true)">断点续跑</button></div>
+        <div class="note">用本机小模型，写文案约30秒～2分钟。没装模型先运行 LLMLocal\download.bat。<br>断点续跑：素材+主题没变就跳过写文案/出片，输入一变自动重跑。</div>
       </div>
       <div class="card">
         <h2>碎片素材 → 成片</h2>
@@ -228,6 +228,15 @@ summary::-webkit-details-marker{color:var(--accent)}
       <button class="ghost" onclick="openFolder()">打开成片文件夹</button>
     </div>
   </div>
+  <div class="card">
+    <h2>黄金样本验收</h2>
+    <div class="hint">人工剪一条标准片放进来，工具每次出片和它比：时长/规格/画面差异。差异大就人工核对，不靠"能播放"交差。在上方成片卡片点「设为样本」可更换标准片。</div>
+    <div id="goldenInfo" class="note">读取中…</div>
+    <div class="actions">
+      <button class="ghost" onclick="goldenCheck()">对比最新成片</button>
+    </div>
+    <pre id="goldenReport" class="log" style="display:none;margin-top:12px;max-height:320px"></pre>
+  </div>
 </div>
 
 </div>
@@ -275,7 +284,17 @@ function runVlog(){
 }
 function runMix(){ run('mix',{scene:$('mscene').value,style:$('mstyle').value}); }
 function runWriter(){ run('writer'); }
-function runAuto(){ run('auto_vlog'); }
+function runAuto(resume){
+  const body={kind:'auto_vlog',folder:$('afolder').value.trim()||'vlog/clips',
+              topic:$('atopic').value.trim()||'一段日常vlog'};
+  if(resume) body.resume=true;
+  curKind='auto_vlog';
+  fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)}).then(r=>r.json()).then(d=>{
+      if(!d.ok)alert(d.msg||'启动失败'); else $('vstat').textContent='启动中…';
+      // 日志由 poll() 统一刷新
+    });
+}
 // 滑块数值联动
 ['bgmvol:bgmv','transition:transv','maxclip:maxv'].forEach(pair=>{
   const [id,lbl]=pair.split(':'); const el=$(id);
@@ -317,7 +336,7 @@ async function loadOutputs(){
       <div class="meta"><div class="nm">${o.name}</div><div class="inf">${o.size}MB · ${o.time}</div>
       <div class="ops">
         <button class="mini" onclick="play('${o.url}')">播放</button>
-        ${o.folder==='projects'?`<button class="mini" onclick="renameOut('${o.name.replace(/'/g,"\\'")}')">改名</button><button class="mini danger" onclick="delOut('${o.name.replace(/'/g,"\\'")}')">删除</button>`:''}
+        ${o.folder==='projects'?`<button class="mini" onclick="setGolden('${o.name.replace(/'/g,"\\'")}')">设为样本</button><button class="mini" onclick="goldenCheck('${o.name.replace(/'/g,"\\'")}')">对比</button><button class="mini" onclick="renameOut('${o.name.replace(/'/g,"\\'")}')">改名</button><button class="mini danger" onclick="delOut('${o.name.replace(/'/g,"\\'")}')">删除</button>`:''}
       </div></div>
     </div>`).join(''):'<div class="empty">还没有成片，先去生成一个</div>';
 }
@@ -335,6 +354,22 @@ async function delOut(name){
 }
 async function openFolder(){
   await fetch('/api/openfolder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder:'projects'})});
+}
+async function loadGolden(){
+  const g=await (await fetch('/api/golden')).json();
+  $('goldenInfo').textContent = g.exists
+    ? `当前标准片：${g.name}（${g.size}MB · ${g.time}）`
+    : '还没设标准片。在上方成片卡片点「设为样本」。';
+}
+async function setGolden(name){
+  const d=await (await fetch('/api/golden/set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})})).json();
+  alert(d.msg||(d.ok?'已设为样本':'失败')); loadGolden();
+}
+async function goldenCheck(name){
+  const box=$('goldenReport'); box.style.display='block'; box.textContent='对比中（抽帧约几秒）…';
+  const body={}; if(name) body.name=name;
+  const d=await (await fetch('/api/golden/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+  box.textContent=d.report||'对比失败';
 }
 
 async function loadScript(){
@@ -393,7 +428,7 @@ async function saveSettings(){
   await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:collectSettings()})});
   alert('音色/字幕设置已保存到 settings.json');
 }
-loadClips(); loadOutputs(); loadScript(); loadSettings();
+loadClips(); loadOutputs(); loadScript(); loadSettings(); loadGolden();
 </script>
 </body>
 </html>
