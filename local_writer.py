@@ -167,8 +167,17 @@ def main():
     # 取场景：优先 settings.json
     import config_store
     scene = config_store.get("subtitle", "scene", "通用")
-    out = "#场景=" + scene + "\n" + "\n".join(result) + "\n"
+    style = config_store.get("subtitle", "style", "karaoke")
+    out = "#场景=" + scene + "\n#玩法=" + style + "\n" + "\n".join(result) + "\n"
     target = ROOT / "mixcut/script.txt"
+    # 覆盖前先备份旧文案到 _tmp，测试跑不会丢正式文案
+    if target.exists():
+        import time
+        bdir = ROOT / "_tmp"
+        bdir.mkdir(exist_ok=True)
+        backup = bdir / ("script_backup_" + time.strftime("%Y%m%d_%H%M%S") + ".txt")
+        backup.write_text(target.read_text(encoding="utf-8"), encoding="utf-8")
+        print(f"[备份] 旧文案已存到 {backup.name}")
     target.write_text(out, encoding="utf-8")
     print("[OK] 文案已写入 mixcut/script.txt：")
     for i, l in enumerate(result, 1):

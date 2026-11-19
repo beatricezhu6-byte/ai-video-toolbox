@@ -101,7 +101,9 @@ summary::-webkit-details-marker{color:var(--accent)}
       </div>
       <div class="card">
         <h2>碎片素材 → 成片</h2>
-        <div class="hint">素材放进 vlog\clips\，自动排序、保留原声、配 BGM、智能裁剪、加转场</div>
+        <div class="hint">自动排序、保留原声、配 BGM、智能裁剪、加转场</div>
+        <label>素材文件夹</label>
+        <input type="text" id="vfolder" value="vlog/clips" placeholder="相对工具箱目录，如 vlog/tan店" onchange="loadClips()">
         <label>输出方向</label>
         <div class="row">
           <select id="vdir"><option value="vlog_v">竖屏 9:16（抖音/小红书）</option><option value="vlog_h">横屏 16:9（B站/YouTube）</option></select>
@@ -265,6 +267,7 @@ async function run(kind,params){
 function runVlog(){
   const b=(x)=>x.checked?'true':'false';
   run($('vdir').value,{
+    folder:$('vfolder').value.trim()||'vlog/clips',
     bgm_vol:$('bgmvol').value, transition:$('transition').value,
     max_clip:$('maxclip').value, sort_by:$('vsort').value,
     smart_crop:b($('vsmart')), loud_norm:b($('vloud')), auto_trim:b($('vtrim'))
@@ -302,8 +305,9 @@ async function poll(){
 setInterval(poll,1000);
 
 async function loadClips(){
-  const list=await (await fetch('/api/clips?folder=vlog/clips')).json();
-  $('vclips').innerHTML=list.length?list.map(c=>`<span class="chip">${c.name} · ${c.size}MB</span>`).join(''):'<div class="empty">vlog\\clips\\ 里还没有素材</div>';
+  const folder=($('vfolder')?$('vfolder').value.trim():'')||'vlog/clips';
+  const list=await (await fetch('/api/clips?folder='+encodeURIComponent(folder))).json();
+  $('vclips').innerHTML=list.length?list.map(c=>`<span class="chip">${c.name} · ${c.size}MB</span>`).join(''):'<div class="empty">'+folder+' 里还没有素材</div>';
 }
 async function loadOutputs(){
   const list=await (await fetch('/api/outputs')).json();

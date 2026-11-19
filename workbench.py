@@ -262,9 +262,10 @@ class Handler(BaseHTTPRequestHandler):
             data = {}
         if path == "/api/run":
             kind = data.get("kind", "")
+            vfolder = (data.get("params", {}) or {}).get("folder") or "vlog/clips"
             cmds = {
-                "vlog_v": [str(PY), "vlog_make.py", "vlog/clips", "vlog_final.mp4", "vertical"],
-                "vlog_h": [str(PY), "vlog_make.py", "vlog/clips", "vlog_final.mp4", "horizontal"],
+                "vlog_v": [str(PY), "vlog_make.py", vfolder, "vlog_final.mp4", "vertical"],
+                "vlog_h": [str(PY), "vlog_make.py", vfolder, "vlog_final.mp4", "horizontal"],
                 "mix": [str(PY), "mix_cut.py", str(ROOT / "mixcut/script.txt"),
                         str(ROOT / "mixcut/clips"), data.get("mode", "shunxu")],
                 "silence": [str(PY), "-m", "auto_editor", data.get("video", ""), "--margin", "0.2s"],

@@ -11,8 +11,9 @@ echo  ============================================
 echo         AI Video Toolbox
 echo  ============================================
 echo.
-echo    6  VLOG mode   clips -^> video (vertical/horizontal) + BGM + transition  (NEW)
+echo    9  WORKBENCH  visual UI - open in browser  (RECOMMENDED)
 echo.
+echo    6  VLOG mode   clips -^> video (vertical/horizontal) + BGM + transition
 echo    1  Remove silence      auto-editor
 echo    2  Cut by subtitle     ONE-CLICK
 echo    3  Cut by subtitle     manual edit
@@ -20,8 +21,9 @@ echo    5  MIX CUT   script + footage = video with voice-over
 echo    4  Open help (HTML)
 echo    0  Exit
 echo.
-set /p choice=  Choose (6/1/2/3/5/4/0):
+set /p choice=  Choose (9/6/1/2/3/5/4/0):
 
+if "%choice%"=="9" goto WB
 if "%choice%"=="6" goto VLOG
 if "%choice%"=="1" goto AE
 if "%choice%"=="2" goto AC1
@@ -29,6 +31,20 @@ if "%choice%"=="3" goto ACM
 if "%choice%"=="5" goto MIX
 if "%choice%"=="4" goto HELP
 if "%choice%"=="0" exit /b
+goto MENU
+
+:WB
+cls
+echo  === Visual Workbench ===
+echo  Starting local server at http://127.0.0.1:8765 ...
+start /B "" "%PY%" workbench.py
+timeout /t 2 /nobreak >nul
+start "" "http://127.0.0.1:8765"
+echo.
+echo  Workbench running in background. Browser opened.
+echo  To stop: Task Manager - end the python.exe using port 8765
+echo.
+pause
 goto MENU
 
 :VLOG
