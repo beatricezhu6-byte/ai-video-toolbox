@@ -194,17 +194,18 @@ def split_into_cues(aligned, cap, max_lines=2):
     return cues
 
 
-def render_line(items, keep_kw, style, base, hl, kw_color, bold):
-    """渲染一行字幕，返回 ASS 文本片段。keep_kw 为本行唯一保留高亮的关键词下标。"""
+def render_line(items, kw_idxs, style, base, hl, kw_color, bold):
+    """渲染一行字幕，返回 ASS 文本片段。kw_idxs 为本行要高亮的关键词下标集合（整个词的每个字）。"""
     out = []
     for ch, s, e, idx in items:
         dur = max(1, int(round((e - s) * 100)))
         safe = ch.replace("{", "(").replace("}", ")")
-        is_kw = keep_kw is not None and idx == keep_kw
+        is_kw = idx in kw_idxs
         if style == "bold-center":
-            # 白字黑边静态，关键词换色
-            out.append(("{\\c" + kw_color + "\\b1}" + safe +
-                        "{\\c" + base + "\\b" + str(bold) + "}") if is_kw else safe)
+            # 白字黑边静态；全句只有关键词变红+放大，唯一视觉锚点
+            out.append(("{\\c" + kw_color + "\\b1\\fscx118\\fscy118}" + safe +
+                        "{\\c" + base + "\\b" + str(bold) + "\\fscx100\\fscy100}")
+                       if is_kw else safe)
         elif style == "word-highlight":
             # 念到变黄(\k + 次色)，念完回白；关键词全程红
             if is_kw:
@@ -318,8 +319,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         cend = max(it[2] for it in cue_items)
         rendered_lines = []
         for ln in lines:
-            found = [it[3] for it in ln if it[3] in kw_idx]
-            rendered_lines.append(render_line(ln, found[0] if found else None,
+            found = {it[3] for it in ln if it[3] in kw_idx}
+            rendered_lines.append(render_line(ln, found,
                                               style, base, hl, kw_color, bold))
         kara = "\\N".join(rendered_lines)
         out.append(f"Dialogue: 0,{time_to_ass(line_start+cstart)},{time_to_ass(line_start+cend)}"
