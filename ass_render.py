@@ -196,6 +196,8 @@ def split_into_cues(aligned, cap, max_lines=2):
 
 def render_line(items, kw_idxs, style, base, hl, kw_color, bold):
     """渲染一行字幕，返回 ASS 文本片段。kw_idxs 为本行要高亮的关键词下标集合（整个词的每个字）。"""
+    # 内联 \b 必须显式 1/0，不能用 -1（内联 \b-1 是切换语义，会残留到下一条 Dialogue）
+    bold_inline = 1 if bold else 0
     out = []
     for ch, s, e, idx in items:
         dur = max(1, int(round((e - s) * 100)))
@@ -206,19 +208,19 @@ def render_line(items, kw_idxs, style, base, hl, kw_color, bold):
         # 比不带关键词的句子高一截——用户要求所有字幕同一高度，故去掉。
         if style == "bold-center":
             out.append(("{\\c" + kw_color + "\\b1\\fscx118}" + safe +
-                        "{\\c" + base + "\\b" + str(bold) + "\\fscx100}")
+                        "{\\c" + base + "\\b" + str(bold_inline) + "\\fscx100}")
                        if is_kw else safe)
         elif style == "word-highlight":
             if is_kw:
                 out.append("{\\c" + kw_color + "\\b1\\fscx112}" + safe +
-                           "{\\c" + base + "\\b" + str(bold) + "\\fscx100}")
+                           "{\\c" + base + "\\b" + str(bold_inline) + "\\fscx100}")
             else:
                 out.append("{\\k" + str(dur) + "}" + safe)
         elif style == "karaoke":
             if is_kw:
                 out.append("{\\2c" + kw_color + "\\kf" + str(dur) + "}"
                            "{\\c" + kw_color + "\\b1\\fscx112}" + safe +
-                           "{\\c" + base + "\\2c" + hl + "\\b" + str(bold) +
+                           "{\\c" + base + "\\2c" + hl + "\\b" + str(bold_inline) +
                            "\\fscx100}")
             else:
                 out.append("{\\kf" + str(dur) + "}" + safe)
@@ -313,10 +315,25 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     pop = "\\t(0,200,\\fscx108)\\t(200,400,\\fscx100)" \
         if style in ("karaoke", "word-highlight") else ""
 
+    # 先算每条 cue 的原始时间，再消除相邻重叠：
+    # 字级时间戳对齐有误差，相邻 cue 的 end/start 会重叠（如上一条3.44、下一条3.18）。
+    # 两条同时显示时 libass 会把它们错开排布，看着像"一句比另一句高一行"。
+    # 修法：每条 start 不早于上一条 end；每条 end 不晚于下一条 start。
+    spans = []
+    for cue_items, _ in cues:
+        s = min(it[1] for it in cue_items)
+        e = max(it[2] for it in cue_items)
+        spans.append([s, e])
+    for i in range(len(spans)):
+        if i > 0 and spans[i][0] < spans[i - 1][1]:
+            spans[i][0] = spans[i - 1][1]          # 起点推到上一条结束
+        if i < len(spans) - 1 and spans[i][1] > spans[i + 1][0]:
+            spans[i][1] = spans[i + 1][0]          # 终点收到下一条开始
+        if spans[i][1] - spans[i][0] < 0.2:
+            spans[i][1] = spans[i][0] + 0.2        # 太短至少留0.2s可读
+
     out = []
-    for cue_items, lines in cues:
-        cstart = min(it[1] for it in cue_items)
-        cend = max(it[2] for it in cue_items)
+    for (cue_items, lines), (cstart, cend) in zip(cues, spans):
         rendered_lines = []
         for ln in lines:
             found = {it[3] for it in ln if it[3] in kw_idx}
