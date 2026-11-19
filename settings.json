@@ -12,9 +12,9 @@
   },
   "voice": {
     "mode": "natural",
-    "voice": "zh-CN-XiaoxiaoNeural",
-    "rate": "-8%",
-    "pitch": "-2Hz",
+    "voice": "zh-CN-XiaoyiNeural",
+    "rate": "+0%",
+    "pitch": "+0Hz",
     "multi": [
       "zh-CN-XiaoxiaoNeural",
       "zh-CN-YunxiNeural",

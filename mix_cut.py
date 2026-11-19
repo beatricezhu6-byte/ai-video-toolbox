@@ -277,6 +277,21 @@ def main():
     final.write_videofile(str(out), fps=FPS, codec="libx264", audio_codec="aac")
     print("[OK] 输出:", out)
 
+    # BGM + 人声闪避：说话时压低音乐、停顿回升（复用 vlog_make 的成熟实现）
+    # 从 settings.json 的 vlog 段读配置，和 VLOG 链路共用唯一真相源
+    _c = _cfg.load().get("vlog", {})
+    _duck = _os.environ.get("WB_DUCK_BGM", str(_c.get("duck_bgm", True))).lower() in ("1", "true", "yes", "on")
+    _bgm_path = Path(__file__).parent / "vlog/bgm.mp3"
+    if _duck and _bgm_path.exists():
+        try:
+            import vlog_make
+            _vol = float(_os.environ.get("WB_BGM_VOL", _c.get("bgm_vol", 0.15)))
+            dur = final.duration
+            print(f"BGM: {_bgm_path.name} (音量 {_vol}, 人声闪避)")
+            vlog_make.duck_bgm_mix(str(out), str(_bgm_path), bgm_vol=_vol, duration=dur)
+        except Exception as e:
+            print(f"  [BGM闪避跳过] {str(e)[:80]}")
+
     if NO_SUB_VER and len(clean_parts) == len(audio_parts):
         print("额外输出无字幕版...")
         clean_video = concatenate_videoclips(clean_parts, method="compose")
