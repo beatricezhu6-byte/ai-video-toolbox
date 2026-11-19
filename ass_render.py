@@ -235,17 +235,24 @@ def render_line(items, kw_idxs, style, base, hl, kw_color, bold):
 
 
 def build_ass(words, line_start, video_w=1280, video_h=720,
-              scene=None, kw_idx=None, plain=None, style=None):
-    """生成 ASS 字幕：4 种风格 + 场景配色 + 安全区 + 断行规则。"""
-    sc = scene or cfg.get_scene(None)
-    style = style or sc.get("style") or cfg.DEFAULT_STYLE
+              scene=None, kw_idx=None, plain=None, style=None, template=None):
+    """生成 ASS 字幕：成品模板 / 4 种风格 + 场景配色 + 安全区 + 断行规则。
+    template 给了就用模板的完整配置（覆盖 scene/style/关键词色）。"""
+    kw_color = cfg.KEYWORD_COLOR
+    if template and template in cfg.TEMPLATES:
+        t = cfg.get_template(template)
+        sc = dict(t)
+        style = t["style"]
+        kw_color = t.get("kw_color", kw_color)
+    else:
+        sc = scene or cfg.get_scene(None)
+        style = style or sc.get("style") or cfg.DEFAULT_STYLE
     if style not in cfg.STYLES:
         style = cfg.DEFAULT_STYLE
     kw_idx = kw_idx or set()
 
     font = sc["font"]; base = sc["base_color"]; hl = sc["hl_color"]
     outline = sc["outline"]; shadow = sc["shadow"]; bold = sc.get("bold", -1)
-    kw_color = cfg.KEYWORD_COLOR
     vertical = video_h > video_w
 
     # 字号放大：抖音/小红书实践字幕"偏大"。竖屏 ~90、横屏 ~80
@@ -344,14 +351,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def burn(video_path, audio_path, text, line_start, out_path, video_w=1280,
-         video_h=720, scene_name=None, style=None):
+         video_h=720, scene_name=None, style=None, template=None):
     """把一句配音+字幕烧到一段视频上（返回输出路径）。
-    text 可含【关键词】标记；scene_name 场景预设；style 玩法风格。"""
+    text 可含【关键词】标记；scene_name 场景预设；style 玩法风格；template 成品模板。"""
     plain, kw_idx = parse_marked(text)       # 去掉【】，拿纯文本 + 关键词下标
     scene = cfg.get_scene(scene_name) if scene_name else None
     words = get_word_timestamps(audio_path, plain)
     ass = build_ass(words, line_start, video_w, video_h,
-                    scene=scene, kw_idx=kw_idx, plain=plain, style=style)
+                    scene=scene, kw_idx=kw_idx, plain=plain, style=style,
+                    template=template)
     ass_file = Path(out_path).with_suffix(".ass")
     ass_file.write_text(ass, encoding="utf-8")
     # Windows 下 ffmpeg ass 滤镜对绝对路径的冒号敏感：用相对文件名 + cwd 规避

@@ -56,6 +56,42 @@ STYLES = {
 }
 DEFAULT_STYLE = "karaoke"
 
+# ============ 成品字幕模板 ============
+# 一个模板 = 字体+字号+配色+描边+玩法+关键词色，工作台下拉选一个直接用。
+# 每个字段都是完整配置，选模板后所有视频统一套用，不用逐个调参数。
+# kw_color 单独存，build_ass 从模板读（不写死红色）。
+TEMPLATES = {
+    "经典大字": dict(desc="白字黑边红关键词，底部居中·口播/vlog万能（已验证）",
+        font="Microsoft YaHei", size=56, min_size=26, outline=4, shadow=2, bold=-1,
+        base_color="&H00FFFFFF", hl_color="&H0000FFFF", kw_color="&H000000FF",
+        style="bold-center"),
+    "探店促销": dict(desc="黄底黑字色块+红关键词·价格/促销/折扣",
+        font="Microsoft YaHei", size=56, min_size=26, outline=4, shadow=2, bold=-1,
+        base_color="&H00000000", hl_color="&H0000FFFF", kw_color="&H000000FF",
+        style="box"),
+    "知识干货": dict(desc="白字+念到变黄逐词高亮·教程/干货/步骤",
+        font="Microsoft YaHei", size=54, min_size=26, outline=3, shadow=2, bold=-1,
+        base_color="&H00FFFFFF", hl_color="&H0000FFFF", kw_color="&H000000FF",
+        style="word-highlight"),
+    "情感金句": dict(desc="楷体+卡拉OK逐字变色·情绪/金句/叙事",
+        font="KaiTi", size=56, min_size=26, outline=3, shadow=2, bold=0,
+        base_color="&H00FFFFFF", hl_color="&H0060A0FF", kw_color="&H0060A0FF",
+        style="karaoke"),
+    "商务简约": dict(desc="黑体白字细边+黄关键词·商务/知识/访谈",
+        font="SimHei", size=52, min_size=24, outline=3, shadow=2, bold=-1,
+        base_color="&H00FFFFFF", hl_color="&H0000FFFF", kw_color="&H0000FFFF",
+        style="bold-center"),
+    "文艺清新": dict(desc="宋体细边+粉关键词·文艺/生活/慢节奏",
+        font="SimSun", size=54, min_size=26, outline=2, shadow=1, bold=0,
+        base_color="&H00FFFFFF", hl_color="&H00FF80FF", kw_color="&H00FF80FF",
+        style="bold-center"),
+}
+DEFAULT_TEMPLATE = "经典大字"
+
+
+def get_template(name):
+    return TEMPLATES.get(name) or TEMPLATES[DEFAULT_TEMPLATE]
+
 # ============ 排版硬规则 ============
 MAX_CHARS_PER_LINE = 14   # 每行最多 14 个汉字（1080 宽一行）
 MAX_LINES = 1             # 字幕只显示一行（用户要求）；长句切成多条依次出现

@@ -352,6 +352,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/edl":
             import edl
             self._json(edl.list_all())
+        elif path.startswith("/static/"):
+            name = unquote(path[len("/static/"):])
+            f = ROOT / "static" / name
+            if f.is_file() and ROOT in f.resolve().parents:
+                self._file(f, "image/png")
+            else:
+                self.send_error(404)
         elif path == "/api/readscript":
             f = ROOT / "mixcut/script.txt"
             self._json({"ok": True, "content": f.read_text(encoding="utf-8") if f.exists() else ""})

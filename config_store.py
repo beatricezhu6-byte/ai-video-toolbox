@@ -19,7 +19,7 @@ DEFAULT = {
         "multi": ["zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural",
                   "zh-CN-XiaoyiNeural", "zh-CN-YunjianNeural"],
     },
-    "subtitle": {"scene": "通用", "style": "bold-center"},
+    "subtitle": {"scene": "通用", "style": "bold-center", "template": "经典大字"},
 }
 
 

@@ -96,6 +96,19 @@ summary::-webkit-details-marker{color:var(--accent)}
           <div><label>主题</label><input type="text" id="atopic" value="一段日常vlog" placeholder="比如：秋天的城市漫步"></div>
           <div><label>素材文件夹</label><input type="text" id="afolder" value="vlog/clips" placeholder="相对工具箱目录"></div>
         </div>
+        <div class="row" style="margin-top:10px">
+          <div><label>字幕模板</label><select id="atemplate" onchange="setTemplate()">
+            <option value="经典大字">经典大字 · 口播/vlog万能</option>
+            <option value="探店促销">探店促销 · 黄底价签</option>
+            <option value="知识干货">知识干货 · 逐词高亮</option>
+            <option value="情感金句">情感金句 · 楷体卡拉OK</option>
+            <option value="商务简约">商务简约 · 黑体黄词</option>
+            <option value="文艺清新">文艺清新 · 宋体粉词</option>
+          </select></div>
+          <div style="align-self:end"><button class="ghost" onclick="previewTemplate()">看模板样张</button></div>
+        </div>
+        <div id="tplHint" class="note"></div>
+        <img id="tplSheet" src="/static/字幕模板样张.png" alt="模板样张" style="display:none;width:100%;margin-top:10px;border-radius:6px">
         <div class="actions"><button onclick="runAuto()">一键生成（方向随素材）</button><button class="ghost" onclick="runAuto(true)">断点续跑</button></div>
         <div class="note">用本机小模型，写文案约30秒～2分钟。没装模型先运行 LLMLocal\download.bat。<br>断点续跑：素材+主题没变就跳过写文案/出片，输入一变自动重跑。</div>
       </div>
@@ -343,6 +356,15 @@ async function retryTask(){
   const d=await (await fetch('/api/retry',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();
   alert(d.msg||(d.ok?'已重新提交':'失败'));
 }
+async function setTemplate(){
+  SETTINGS=await (await fetch('/api/settings')).json();
+  SETTINGS.subtitle=SETTINGS.subtitle||{}; SETTINGS.subtitle.template=$('atemplate').value;
+  await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:SETTINGS})});
+  $('tplHint').textContent='已保存：'+$('atemplate').value+'（下次出片生效）';
+}
+function previewTemplate(){
+  $('tplSheet').style.display='block'; $('tplSheet').scrollIntoView({behavior:'smooth'});
+}
 async function loadEdls(){
   const list=await (await fetch('/api/edl')).json();
   $('edlsel').innerHTML=list.length?list.map(x=>`<option value="${x.path}">${x.name} · ${x.clips}段 · ${x.time}</option>`).join(''):'<option value="">（还没生成决策表）</option>';
@@ -426,6 +448,7 @@ async function loadSettings(){
   // 文案页
   if($('mscene')&&su.scene)$('mscene').value=su.scene;
   if($('mstyle')&&su.style)$('mstyle').value=su.style;
+  if($('atemplate')&&su.template)$('atemplate').value=su.template;
   if($('vmode')&&vo.mode)$('vmode').value=vo.mode;
   if($('vvoice')){
     $('vvoice').innerHTML=VOICES.map(([id,label])=>`<option value="${id}">${label}</option>`).join('');
@@ -449,6 +472,7 @@ function collectSettings(){
   SETTINGS.vlog.auto_trim=$('vtrim').checked;
   SETTINGS.subtitle.scene=$('mscene').value;
   SETTINGS.subtitle.style=$('mstyle').value;
+  if($('atemplate'))SETTINGS.subtitle.template=$('atemplate').value;
   SETTINGS.voice.mode=$('vmode').value;
   SETTINGS.voice.voice=$('vvoice').value;
   SETTINGS.voice.rate=(vr>=0?'+':'')+vr+'%';

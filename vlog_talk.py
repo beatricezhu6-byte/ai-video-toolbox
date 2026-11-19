@@ -32,6 +32,7 @@ NARRATE_VOICE = _V.get("voice", "zh-CN-XiaoxiaoNeural")
 NARRATE_RATE = _V.get("rate", "-8%")         # 稍慢，留出呼吸感
 NARRATE_PITCH = _V.get("pitch", "-2Hz")      # 略低，更沉稳自然
 SUB_STYLE = _cfg.load().get("subtitle", {}).get("style", "karaoke")  # 字幕玩法
+SUB_TEMPLATE = _cfg.load().get("subtitle", {}).get("template", "")    # 成品字幕模板
 LINES = [
     "当灯光亮起，每一次开口都值得被【认真】倾听。",
     "镜头前的从容，来自背后无数次的【练习】。",
@@ -143,7 +144,8 @@ def main():
             clean_parts.append(VideoFileClip(str(raw)))   # 无字幕原画
         try:
             ar.burn(str(raw), audio_path, line, 0, str(burned),
-                    video_w=OUT_W, video_h=OUT_H, scene_name=use_scene, style=use_style)
+                    video_w=OUT_W, video_h=OUT_H, scene_name=use_scene, style=use_style,
+                    template=SUB_TEMPLATE)
             video_parts.append(VideoFileClip(str(burned)))
         except Exception as e:
             print(f"  [ASS失败] {str(e)[:80]}")
