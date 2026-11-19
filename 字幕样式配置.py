@@ -62,10 +62,11 @@ MAX_LINES = 1             # 字幕只显示一行（用户要求）；长句切�
 MAX_KEYWORD_PER_LINE = 1  # 每行最多高亮 1 个关键词
 
 # ============ 平台安全区（比例） ============
-# 竖屏短视频：底部标题/购物车、右侧点赞评论栏、顶部状态栏
-SAFE_VERTICAL = dict(bottom=0.24, right=0.15, top=0.08)
-# 横屏：底部只需轻微避让
-SAFE_HORIZONTAL = dict(bottom=0.10, right=0.05, top=0.04)
+# 横竖屏统一同一套位置和方位（用户要求格式位置一样）。
+# 统一用竖屏标准：底部避让平台UI、右侧避按钮；对齐方位在 ass_render 里统一底部居中(Alignment=2)。
+SAFE = dict(bottom=0.24, right=0.15, top=0.08)
+SAFE_VERTICAL = SAFE
+SAFE_HORIZONTAL = SAFE
 
 # ============ box 风格配色 ============
 BOX_BG = "&H0000FFFF"       # 黄底色块
