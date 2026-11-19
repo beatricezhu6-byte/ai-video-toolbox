@@ -26,6 +26,7 @@ state = {
     "returncode": None,
     "result": None,     # ok / fail
     "archive": None,    # 归档文件名
+    "last": None,       # 上次任务的 {cmd,name,env,error_class,msg}，供重试
 }
 state_lock = threading.Lock()
 
@@ -127,6 +128,12 @@ def run_task(cmd, task_name, extra_env=None):
                 with state_lock:
                     state["archive"] = dst.name
                 log(f"[归档] {dst.name}")
+                # 无字幕版一起归档（同切点）
+                nosub = f.with_name(f.stem + "_无字幕.mp4")
+                if nosub.is_file():
+                    ndst = dst.with_name(dst.stem + "_无字幕.mp4")
+                    shutil.copy2(str(nosub), str(ndst))
+                    log(f"[归档] 无字幕版 {ndst.name}")
             except Exception as e:
                 log(f"[归档失败] {e}")
         # 一条龙：脚本自己写进 projects/，这里补验收（不重复归档）
@@ -139,8 +146,19 @@ def run_task(cmd, task_name, extra_env=None):
                 good, msg = verify_video(target)
                 log(f"[验收] {target.name} {msg}" if good else f"[验收失败] {target.name} {msg}")
                 ok = ok and good
+        # 失败分类：可重试(临时故障) vs 不可重试(内容/参数问题)
+        err_cls, err_msg = None, ""
+        if not ok:
+            try:
+                import batch
+                err_cls, err_msg = batch.classify("\n".join(state["logs"][-60:]))
+                log(f"[错误分类] {err_cls}：{err_msg}")
+            except Exception:
+                pass
         with state_lock:
             state["result"] = "ok" if ok else "fail"
+            state["last"] = {"cmd": cmd, "name": task_name, "env": extra_env,
+                             "error_class": err_cls, "error_msg": err_msg, "ok": ok}
         log(f"[完成] {'成功' if ok else '失败'}")
     except Exception as e:
         log(f"[X] 启动失败: {e}")
@@ -319,6 +337,8 @@ class Handler(BaseHTTPRequestHandler):
                     "running": state["running"], "task": state["task"],
                     "logs": state["logs"][-80:], "returncode": state["returncode"],
                     "result": state["result"], "archive": state["archive"],
+                    "error_class": (state["last"] or {}).get("error_class"),
+                    "error_msg": (state["last"] or {}).get("error_msg"),
                     "elapsed": round(time.time() - state["start"], 1) if state["start"] else 0,
                 })
         elif path == "/api/clips":
@@ -329,6 +349,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(list_outputs())
         elif path == "/api/golden":
             self._json(golden_status())
+        elif path == "/api/edl":
+            import edl
+            self._json(edl.list_all())
         elif path == "/api/readscript":
             f = ROOT / "mixcut/script.txt"
             self._json({"ok": True, "content": f.read_text(encoding="utf-8") if f.exists() else ""})
@@ -377,7 +400,12 @@ class Handler(BaseHTTPRequestHandler):
             data = {}
         if path == "/api/run":
             kind = data.get("kind", "")
-            vfolder = (data.get("params", {}) or {}).get("folder") or "vlog/clips"
+            _p = data.get("params", {}) or {}
+            # edl / folder 允许放顶层或 params 里（前端两种传法都兼容）
+            for _k in ("edl", "folder"):
+                if _k not in data and _k in _p:
+                    data[_k] = _p[_k]
+            vfolder = _p.get("folder") or data.get("folder") or "vlog/clips"
             cmds = {
                 "vlog_v": [str(PY), "vlog_make.py", vfolder, "vlog_final.mp4", "vertical"],
                 "vlog_h": [str(PY), "vlog_make.py", vfolder, "vlog_final.mp4", "horizontal"],
@@ -390,6 +418,11 @@ class Handler(BaseHTTPRequestHandler):
                 "auto_vlog": [str(PY), "auto_vlog.py",
                               data.get("folder", "vlog/clips"), data.get("topic", "一段日常vlog")]
                              + (["--resume"] if data.get("resume") else []),
+                "edl_make": [str(PY), "edl.py", "make", data.get("folder", "vlog/clips")],
+                "edl_render_v": [str(PY), "vlog_make.py", data.get("folder", "vlog/clips"),
+                                 "vlog_final.mp4", "vertical", "--from-edl", data.get("edl", "")],
+                "edl_render_h": [str(PY), "vlog_make.py", data.get("folder", "vlog/clips"),
+                                 "vlog_final.mp4", "horizontal", "--from-edl", data.get("edl", "")],
             }
             if kind not in cmds:
                 self._json({"ok": False, "msg": "未知任务"}, 400)
@@ -397,10 +430,14 @@ class Handler(BaseHTTPRequestHandler):
             if kind in ("silence", "autocut") and not data.get("video"):
                 self._json({"ok": False, "msg": "请先填视频路径"}, 400)
                 return
+            if kind in ("edl_render_v", "edl_render_h") and not data.get("edl"):
+                self._json({"ok": False, "msg": "请先选一张决策表"}, 400)
+                return
             names = {
                 "vlog_v": "VLOG 竖屏成片", "vlog_h": "VLOG 横屏成片",
                 "mix": "文案成片", "silence": "去静音", "autocut": "字幕剪辑",
                 "writer": "本地AI写文案", "auto_vlog": "一条龙·AI文案竖屏成片",
+                "edl_make": "生成决策表", "edl_render_v": "VLOG 竖屏成片", "edl_render_h": "VLOG 横屏成片",
             }
             # UI 传来的参数 -> 环境变量（vlog）
             params = data.get("params", {}) or {}
@@ -431,6 +468,19 @@ class Handler(BaseHTTPRequestHandler):
                 config_store.save(cfg)
             threading.Thread(target=run_task,
                              args=(cmds[kind], names[kind], extra_env), daemon=True).start()
+            self._json({"ok": True})
+        elif path == "/api/retry":
+            last = state["last"]
+            if not last or last.get("ok") or last.get("error_class") != "retryable":
+                msg = "上次没有可重试的失败（只有临时故障才能重试，内容/参数错先修输入）"
+                self._json({"ok": False, "msg": msg}, 400)
+                return
+            if state["running"]:
+                self._json({"ok": False, "msg": "有任务正在运行"}, 400)
+                return
+            threading.Thread(target=run_task,
+                             args=(last["cmd"], last["name"], last.get("env")),
+                             daemon=True).start()
             self._json({"ok": True})
         elif path == "/api/golden/set":
             ok, msg = set_golden(data.get("name", ""))

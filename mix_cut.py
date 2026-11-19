@@ -196,7 +196,9 @@ def main():
     tmp = Path(__file__).parent / "_tmp"
     tmp.mkdir(exist_ok=True)
     # 不主动删旧临时文件（避免触发系统批量删除保护）；各文件用固定名覆盖写即可
-    used, video_parts, audio_parts = [], [], []
+    import os as _os
+    NO_SUB_VER = _os.environ.get("WB_NO_SUB_VERSION", "1").lower() in ("1", "true", "yes", "on")
+    used, video_parts, audio_parts, clean_parts = [], [], [], []
 
     for i, line in enumerate(lines):
         import ass_render
@@ -240,6 +242,8 @@ def main():
             burned = tmp / f"burned{i}.mp4"
             v.write_videofile(str(raw), fps=FPS, codec="libx264", audio=False,
                               logger=None)
+            if NO_SUB_VER:
+                clean_parts.append(VideoFileClip(str(raw)))   # 无字幕原画
             try:
                 ass_render.burn(str(raw), audio_path, line, 0, str(burned),
                                 scene_name=scene_name, style=SUB_STYLE)
@@ -265,6 +269,15 @@ def main():
     out = script_path.with_name(script_path.stem + "_final.mp4")
     final.write_videofile(str(out), fps=FPS, codec="libx264", audio_codec="aac")
     print("[OK] 输出:", out)
+
+    if NO_SUB_VER and len(clean_parts) == len(audio_parts):
+        print("额外输出无字幕版...")
+        clean_video = concatenate_videoclips(clean_parts, method="compose")
+        from moviepy.editor import concatenate_audioclips as cat_a
+        clean_final = clean_video.set_audio(cat_a(audio_parts))
+        nosub = out.with_name(out.stem + "_无字幕.mp4")
+        clean_final.write_videofile(str(nosub), fps=FPS, codec="libx264", audio_codec="aac")
+        print("[OK] 无字幕版:", nosub)
     return 0
 
 

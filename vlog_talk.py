@@ -104,7 +104,9 @@ def main():
     print(f"文案 {len(lines)} 句 / 素材 {len(media)} 段 / 场景 {use_scene} / 玩法 {use_style} / 输出 {orient} {OUT_W}x{OUT_H}")
     tmp = ROOT / "_tmp"
     tmp.mkdir(exist_ok=True)
-    video_parts, audio_parts = [], []
+    import os as _os
+    NO_SUB_VER = _os.environ.get("WB_NO_SUB_VERSION", "1").lower() in ("1", "true", "yes", "on")
+    video_parts, audio_parts, clean_parts = [], [], []   # clean_parts=无字幕原画（额外出一条无字幕版）
 
     for i, line in enumerate(lines):
         src = media[i % len(media)]
@@ -137,6 +139,8 @@ def main():
         raw = tmp / f"talk_raw{i}.mp4"
         burned = tmp / f"talk_burned{i}.mp4"
         v.write_videofile(str(raw), fps=FPS, codec="libx264", audio=False, logger=None)
+        if NO_SUB_VER:
+            clean_parts.append(VideoFileClip(str(raw)))   # 无字幕原画
         try:
             ar.burn(str(raw), audio_path, line, 0, str(burned),
                     video_w=OUT_W, video_h=OUT_H, scene_name=use_scene, style=use_style)
@@ -163,6 +167,16 @@ def main():
     final.write_videofile(str(out), fps=FPS, codec="libx264",
                           audio_codec="aac", preset="medium")
     print("[OK]", out, out.stat().st_size)
+
+    # 额外出一条无字幕版（同切点、同配音，只是不带字幕）
+    if NO_SUB_VER and clean_parts and len(clean_parts) == len(audio_parts):
+        print("额外输出无字幕版...")
+        clean_video = concatenate_videoclips(clean_parts, method="compose")
+        clean_final = clean_video.set_audio(concatenate_audioclips(audio_parts))
+        nosub = out.with_name(out.stem + "_无字幕.mp4")
+        clean_final.write_videofile(str(nosub), fps=FPS, codec="libx264",
+                                    audio_codec="aac", preset="medium")
+        print("[OK] 无字幕版:", nosub)
     return 0
 
 

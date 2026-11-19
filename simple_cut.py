@@ -45,9 +45,9 @@ def main():
         return 1
 
     # 2) 自动勾选：done 行 + 所有句子
-    # 切点规则由 autocut 包内部决定，本工具无法改它的最小片段时长。
-    # 已知限制（按《自动剪辑总是乱剪》帖子的标准）：可能切出<3秒碎段、或在动词前下刀。
-    # 若成片出现碎段，用工作台的"手动剪辑"模式在 .md 里取消勾选对应句再重切。
+    # 切点已由本工具自己控制（smart_cut.py）：只在句末标点切、合并<3s碎段、
+    # 吸附场景边界，不再用 autocut 包内部会被动词前下刀的切点。
+    # 想微调就在 .md 里取消勾选对应句再重切。
     text = Path(md).read_text(encoding="utf-8")
     text = text.replace(
         "- [ ] <-- Mark if you are done editing.",
@@ -61,10 +61,10 @@ def main():
         return 1
     print("[2/3] Sentences selected.")
 
-    # 3) 剪切
-    print("[3/3] Cutting...")
+    # 3) 剪切：不用 autocut 内部切点（会在动词前下刀/切出碎段），改用自己的语义切点
+    print("[3/3] Cutting (smart_cut: 句末标点切点 / 合并<3s碎段 / 场景吸附)...")
     r = subprocess.run([
-        py, "-m", "autocut", "-c", video, srt, md, "--force",
+        py, str(Path(__file__).parent / "smart_cut.py"), video, srt, md, out,
     ])
     if r.returncode != 0:
         print("[X] Cut failed.")

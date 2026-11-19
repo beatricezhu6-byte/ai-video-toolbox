@@ -133,6 +133,20 @@ summary::-webkit-details-marker{color:var(--accent)}
       </div>
     </div>
     <div class="card">
+      <h2>决策表剪辑（EDL · 可人工改切点）</h2>
+      <div class="hint">先生成决策表（每段的入点/出点/理由写进 JSON），用记事本改好再渲染。改切点不用重跑 AI、不用重算规则。场景边界自动当候选切点。</div>
+      <div class="actions">
+        <button class="ghost" onclick="edlMake()">生成决策表</button>
+        <button class="ghost" onclick="loadEdls()">刷新列表</button>
+      </div>
+      <div style="margin-top:10px"><label>选决策表</label><select id="edlsel"></select></div>
+      <div class="actions" style="margin-top:8px">
+        <button onclick="edlRender('v')">按表渲染·竖屏</button>
+        <button onclick="edlRender('h')">按表渲染·横屏</button>
+      </div>
+      <div id="edlInfo" class="note"></div>
+    </div>
+    <div class="card">
       <h2>运行日志</h2>
       <div class="status"><span id="vstat" class="badge">空闲</span><span id="velapsed"></span></div>
       <div id="vlog" class="logbox">等待任务…</div>
@@ -213,6 +227,7 @@ summary::-webkit-details-marker{color:var(--accent)}
       <h2>运行日志</h2>
       <div class="status"><span id="tstat" class="badge">空闲</span><span id="telapsed"></span></div>
       <div id="tlog" class="logbox">等待任务…</div>
+      <div class="actions" style="margin-top:8px"><button class="ghost" onclick="retryTask()">重试上次失败任务</button><span id="retryHint" class="note"></span></div>
     </div>
   </div>
 </div>
@@ -247,8 +262,8 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); $(t.dataset.p).classList.add('on');
 });
-const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog'};
-const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat'};
+const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog'};
+const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat'};
 let curKind='vlog_v';
 const VOICES=[
   ['zh-CN-XiaoxiaoNeural','晓晓·温柔女'],['zh-CN-YunxiNeural','云希·阳光男'],
@@ -313,7 +328,8 @@ async function poll(){
       if(s.running){setStat(s.task,'运行中','run');}
       else{
         const ok=s.result==='ok' || (s.result===null && s.returncode===0);
-        setStat(s.task, ok?('已归档'):'失败', ok?'done':'fail');
+        setStat(s.task, ok?('已归档'):('失败'+(s.error_class==='retryable'?'(可重试)':'')), ok?'done':'fail');
+        const rh=$('retryHint'); if(rh) rh.textContent = s.error_msg||'';
         if(ok){loadOutputs(); if(s.task==='writer')loadScript();}
       }
       const el=$( (s.task==='mix'||s.task==='writer'?'melapsed':((s.task&&(s.task.startsWith('vlog')||s.task==='auto_vlog'))?'velapsed':'telapsed')) );
@@ -322,6 +338,21 @@ async function poll(){
   }catch(e){}
 }
 setInterval(poll,1000);
+
+async function retryTask(){
+  const d=await (await fetch('/api/retry',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();
+  alert(d.msg||(d.ok?'已重新提交':'失败'));
+}
+async function loadEdls(){
+  const list=await (await fetch('/api/edl')).json();
+  $('edlsel').innerHTML=list.length?list.map(x=>`<option value="${x.path}">${x.name} · ${x.clips}段 · ${x.time}</option>`).join(''):'<option value="">（还没生成决策表）</option>';
+  $('edlInfo').textContent = list.length?`共 ${list.length} 张决策表，存于 edl/ 目录，可直接用记事本改 in/out/keep`:'点「生成决策表」开始';
+}
+async function edlMake(){ run('edl_make',{folder:$('vfolder').value.trim()||'vlog/clips'}); }
+function edlRender(o){
+  const p=$('edlsel').value; if(!p){alert('请先生成并选择一张决策表');return;}
+  run('edl_render_'+o,{folder:$('vfolder').value.trim()||'vlog/clips',edl:p});
+}
 
 async function loadClips(){
   const folder=($('vfolder')?$('vfolder').value.trim():'')||'vlog/clips';
@@ -428,7 +459,7 @@ async function saveSettings(){
   await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:collectSettings()})});
   alert('音色/字幕设置已保存到 settings.json');
 }
-loadClips(); loadOutputs(); loadScript(); loadSettings(); loadGolden();
+loadClips(); loadOutputs(); loadScript(); loadSettings(); loadGolden(); loadEdls();
 </script>
 </body>
 </html>

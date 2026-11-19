@@ -285,10 +285,19 @@ def normalize_loudness(video_path, target=-14):
 
 def main():
     global VERTICAL, OUT_W, OUT_H
-    media_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "vlog/clips"
-    out_name = sys.argv[2] if len(sys.argv) > 2 else "vlog_final.mp4"
+    args = sys.argv[1:]
+    # EDL 模式：--make-edl（只出决策表）/ --from-edl <json>（只按表渲染）
+    make_edl = "--make-edl" in args
+    from_edl = None
+    if "--from-edl" in args:
+        i = args.index("--from-edl")
+        from_edl = args[i + 1] if i + 1 < len(args) else None
+    args = [a for a in args if a not in ("--make-edl", "--from-edl") and a != from_edl]
+
+    media_dir = Path(args[0]) if len(args) > 0 else Path(__file__).parent / "vlog/clips"
+    out_name = args[1] if len(args) > 1 else "vlog_final.mp4"
     # 第3个参数：方向 vertical(竖屏9:16) / horizontal(横屏16:9)，默认竖屏
-    orient = sys.argv[3] if len(sys.argv) > 3 else "vertical"
+    orient = args[2] if len(args) > 2 else "vertical"
     if orient.lower() in ("horizontal", "h", "横屏", "横"):
         VERTICAL, OUT_W, OUT_H = False, 1920, 1080
     else:
@@ -298,32 +307,76 @@ def main():
         out_name = stem + "_horizontal" + ext
     out = Path(__file__).parent / "vlog" / out_name
 
-    if not media_dir.is_dir():
+    # EDL：只生成决策表，不渲染（人改完再 --from-edl）
+    if make_edl:
+        import edl as _edl
+        files = [p for p in media_dir.iterdir() if p.suffix.lower() in VIDEO_EXT]
+        e = _edl.build_from_sources(sorted(files),
+                                    {"folder": str(media_dir), "orient": orient,
+                                     "max_clip": MAX_CLIP, "transition": TRANSITION},
+                                    max_clip=MAX_CLIP)
+        p = _edl.save(e)
+        print(f"[OK] 决策表已生成: {p} ({len(e['clips'])}段)")
+        print("改里面每段的 in/out/keep，再用「按决策表渲染」出片。")
+        return 0
+
+    # EDL：只按表渲染，不再自己决策切点
+    if from_edl:
+        import edl as _edl
+        e = _edl.load(from_edl)
+        segs = _edl.active_clips(e)
+        if not segs:
+            print("[X] 决策表里没有可渲染的片段（keep 全 false 或区间无效）")
+            return 1
+        print(f"按决策表渲染: {from_edl} / {len(segs)}段")
+    else:
+        segs = None
+
+    if not media_dir.is_dir() and not from_edl:
         print("[X] 找不到素材文件夹:", media_dir)
         return 1
-    files = [p for p in media_dir.iterdir() if p.suffix.lower() in VIDEO_EXT]
-    if not files:
+    files = [p for p in media_dir.iterdir() if p.suffix.lower() in VIDEO_EXT] if media_dir.is_dir() else []
+    if not files and not from_edl:
         print("[X] 素材文件夹里没有视频")
         return 1
 
     clips = sort_clips(files)
-    print(f"素材 {len(clips)} 段 / 排序={SORT_BY} / 竖屏={VERTICAL} / 原声={KEEP_AUDIO}")
-    for i, c in enumerate(clips):
-        print(f"  {i+1}. {c.name}")
+    if not from_edl:
+        print(f"素材 {len(clips)} 段 / 排序={SORT_BY} / 竖屏={VERTICAL} / 原声={KEEP_AUDIO}")
+        for i, c in enumerate(clips):
+            print(f"  {i+1}. {c.name}")
+    # 素材体检：VFR 会在源端造成音画漂移（成片输出已强制CFR不受影响，此处只提醒）
+    try:
+        import media_probe
+        bad = media_probe.check_sources(str(media_dir))
+        for name, note in bad:
+            print(f"  [素材提醒] {name}: {note}")
+    except Exception:
+        pass
 
     tmp_dir = Path(__file__).parent / "vlog/_tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
     # 不主动删旧临时文件（避免触发系统批量删除保护）；固定名覆盖写即可
 
+    # 统一成 [(源文件, 入点, 出点, 说明)]；普通模式=整段，EDL 模式=按表
+    if from_edl:
+        work = segs
+    else:
+        work = [(str(c), 0.0, None, "") for c in clips]
+
     parts = []
-    for i, src in enumerate(clips):
-        print(f"[{i+1}/{len(clips)}] 处理 {src.name} ...")
-        v = VideoFileClip(str(src))
+    for i, (src, a, b, reason) in enumerate(work):
+        srcp = Path(src)
+        print(f"[{i+1}/{len(work)}] 处理 {srcp.name} [{a:.1f}-{b if b is not None else 'end'}] {reason}")
+        v = VideoFileClip(str(srcp))
         if not KEEP_AUDIO:
             v = v.without_audio()
-        if MAX_CLIP > 0 and v.duration > MAX_CLIP:
+        # 切点：EDL 用表里的入出点；普通模式用 max_clip
+        if from_edl:
+            v = v.subclipped(max(0, a), min(v.duration, b)) if hasattr(v, "subclipped") else v.subclip(max(0, a), min(v.duration, b))
+        elif MAX_CLIP > 0 and v.duration > MAX_CLIP:
             v = v.subclip(0, MAX_CLIP)
-        if AUTO_TRIM:
+        if AUTO_TRIM and not from_edl:
             v = trim_silence(v)
         if VERTICAL and SMART_CROP:
             v = smart_crop(v, fps=FPS)   # 竖屏+人脸跟踪
