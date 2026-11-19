@@ -176,12 +176,17 @@ def main():
         return 1
 
     raw_lines = [l.strip() for l in script_path.read_text(encoding="utf-8").splitlines() if l.strip()]
-    # 第一行 #场景=xxx 用于选字幕风格，不参与配音
+    # 首行 #场景= / #玩法= 是配置，不参与配音和字幕（vlog_talk 也这么处理）
     scene_name = None
-    if raw_lines and raw_lines[0].startswith("#场景="):
-        scene_name = raw_lines[0].split("=", 1)[1].strip()
+    style_name = None
+    while raw_lines and (raw_lines[0].startswith("#场景=") or raw_lines[0].startswith("#玩法=")):
+        if raw_lines[0].startswith("#场景="):
+            scene_name = raw_lines[0].split("=", 1)[1].strip()
+            print(f"字幕场景: {scene_name}")
+        elif raw_lines[0].startswith("#玩法="):
+            style_name = raw_lines[0].split("=", 1)[1].strip()
+            print(f"字幕玩法: {style_name}")
         raw_lines = raw_lines[1:]
-        print(f"字幕场景: {scene_name}")
     lines = raw_lines
     if not lines:
         print("[X] 文案是空的")
