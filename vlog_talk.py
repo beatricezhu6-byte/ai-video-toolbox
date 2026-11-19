@@ -51,13 +51,17 @@ def fit_frame(v):
 
 
 def load_script(path):
-    """从文案文件读句子，分离首行 #场景=。返回 (句子列表, 场景名)。"""
+    """从文案文件读句子，分离首行 #场景= / #玩法=。返回 (句子列表, 场景名, 玩法)。"""
     lines = [l.strip() for l in Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
     scene = None
-    if lines and lines[0].startswith("#场景="):
-        scene = lines[0].split("=", 1)[1].strip()
+    style = None
+    while lines and (lines[0].startswith("#场景=") or lines[0].startswith("#玩法=")):
+        if lines[0].startswith("#场景="):
+            scene = lines[0].split("=", 1)[1].strip()
+        else:
+            style = lines[0].split("=", 1)[1].strip()
         lines = lines[1:]
-    return lines, scene
+    return lines, scene, style
 
 
 def detect_orientation(media):
@@ -83,10 +87,11 @@ def main():
     out_name = sys.argv[3] if len(sys.argv) > 3 else None
 
     if script_file and script_file.exists():
-        lines, scene = load_script(script_file)
+        lines, scene, script_style = load_script(script_file)
         use_scene = scene or SCENE
+        use_style = script_style or SUB_STYLE
     else:
-        lines, use_scene = LINES, SCENE
+        lines, use_scene, use_style = LINES, SCENE, SUB_STYLE
     if not lines:
         print("[X] 文案是空的")
         return 1
@@ -96,7 +101,7 @@ def main():
         print("[X] 素材文件夹里没有视频:", media_dir)
         return 1
     OUT_W, OUT_H, orient = detect_orientation(media)
-    print(f"文案 {len(lines)} 句 / 素材 {len(media)} 段 / 场景 {use_scene} / 输出 {orient} {OUT_W}x{OUT_H}")
+    print(f"文案 {len(lines)} 句 / 素材 {len(media)} 段 / 场景 {use_scene} / 玩法 {use_style} / 输出 {orient} {OUT_W}x{OUT_H}")
     tmp = ROOT / "_tmp"
     tmp.mkdir(exist_ok=True)
     video_parts, audio_parts = [], []
@@ -134,7 +139,7 @@ def main():
         v.write_videofile(str(raw), fps=FPS, codec="libx264", audio=False, logger=None)
         try:
             ar.burn(str(raw), audio_path, line, 0, str(burned),
-                    video_w=OUT_W, video_h=OUT_H, scene_name=use_scene, style=SUB_STYLE)
+                    video_w=OUT_W, video_h=OUT_H, scene_name=use_scene, style=use_style)
             video_parts.append(VideoFileClip(str(burned)))
         except Exception as e:
             print(f"  [ASS失败] {str(e)[:80]}")

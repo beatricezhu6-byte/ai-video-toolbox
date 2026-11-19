@@ -95,6 +95,14 @@ python -m venv .venv
 
 **文案成片**：编辑 `mixcut/script.txt`，第一行可写 `#场景=情感`，关键词用【】包住，素材放 `mixcut/clips/`，工作台文案页运行。
 
+**单条视频指定字幕玩法**：文案首行加 `#玩法=box`（bold-center/word-highlight/karaoke/box 四选一），只影响这条视频，不改全局默认。例如探店探价格用 box 黄底色块字最醒目：
+```
+#场景=通用
+#玩法=box
+服务员端来一盘【塔可】和两杯饮料，好丰盛的周末晚餐。
+```
+命令行直接出片：`.venv\Scripts\python vlog_talk.py vlog/tan店 mixcut/script.txt 我的成片.mp4`（横竖屏自动随素材）。
+
 ## 许可
 
 仅供个人学习使用。第三方素材（Pexels 等）版权归原作者，未随仓库分发。

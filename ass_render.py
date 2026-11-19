@@ -216,8 +216,8 @@ def build_ass(words, line_start, video_w=1280, video_h=720,
     kw_color = cfg.KEYWORD_COLOR
     vertical = video_h > video_w
 
-    # 竖屏字号放大（56 -> 约78，靠近短视频 72~90 区间）
-    factor = 1.4 if vertical else 1.0
+    # 竖屏放到 ~78（短视频冲击区间）；横屏放到 ~70（1920宽更清楚）
+    factor = 1.4 if vertical else 1.25
     max_size = int(sc["size"] * factor)
     min_size = int(sc["min_size"] * factor)
 
