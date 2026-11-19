@@ -49,19 +49,45 @@ def fit_vertical(v):
     return v.crop(x1=x, y1=y, x2=x + OUT_W, y2=y + OUT_H)
 
 
+def load_script(path):
+    """从文案文件读句子，分离首行 #场景=。返回 (句子列表, 场景名)。"""
+    lines = [l.strip() for l in Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
+    scene = None
+    if lines and lines[0].startswith("#场景="):
+        scene = lines[0].split("=", 1)[1].strip()
+        lines = lines[1:]
+    return lines, scene
+
+
 def main():
-    media = sorted((ROOT / "vlog/real_faces").glob("*.mp4"))
-    if not media:
-        print("[X] 没有真人素材")
+    # 参数可选：[素材目录] [文案文件] [输出文件名]
+    # 不传 = 保持原来的真人测试行为（硬编码文案 + real_faces 素材）
+    media_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "vlog/real_faces"
+    script_file = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+    out_name = sys.argv[3] if len(sys.argv) > 3 else None
+
+    if script_file and script_file.exists():
+        lines, scene = load_script(script_file)
+        use_scene = scene or SCENE
+    else:
+        lines, use_scene = LINES, SCENE
+    if not lines:
+        print("[X] 文案是空的")
         return 1
+
+    media = sorted(p for p in media_dir.glob("*.mp4"))
+    if not media:
+        print("[X] 素材文件夹里没有视频:", media_dir)
+        return 1
+    print(f"文案 {len(lines)} 句 / 素材 {len(media)} 段 / 场景 {use_scene}")
     tmp = ROOT / "_tmp"
     tmp.mkdir(exist_ok=True)
     video_parts, audio_parts = [], []
 
-    for i, line in enumerate(LINES):
+    for i, line in enumerate(lines):
         src = media[i % len(media)]
         plain, _ = ar.parse_marked(line)
-        print(f"[{i+1}/{len(LINES)}] 配音: {plain}")
+        print(f"[{i+1}/{len(lines)}] 配音: {plain}")
         if VOICE_MODE == "natural":
             audio_path = mix_cut.tts_line(
                 plain, str(tmp / f"talk_a{i}.mp3"),
@@ -91,7 +117,7 @@ def main():
         v.write_videofile(str(raw), fps=FPS, codec="libx264", audio=False, logger=None)
         try:
             ar.burn(str(raw), audio_path, line, 0, str(burned),
-                    video_w=OUT_W, video_h=OUT_H, scene_name=SCENE)
+                    video_w=OUT_W, video_h=OUT_H, scene_name=use_scene)
             video_parts.append(VideoFileClip(str(burned)))
         except Exception as e:
             print(f"  [ASS失败] {str(e)[:80]}")
@@ -106,8 +132,11 @@ def main():
     final_video = concatenate_videoclips(video_parts, method="compose")
     final_audio = concatenate_audioclips(audio_parts)
     final = final_video.set_audio(final_audio)
-    suffix = "_自然叙事" if VOICE_MODE == "natural" else "_多音色"
-    out = ROOT / f"projects/真人测试_竖屏_解说字幕{suffix}.mp4"
+    if out_name:
+        out = ROOT / "projects" / (out_name if out_name.endswith(".mp4") else out_name + ".mp4")
+    else:
+        suffix = "_自然叙事" if VOICE_MODE == "natural" else "_多音色"
+        out = ROOT / f"projects/真人测试_竖屏_解说字幕{suffix}.mp4"
     out.parent.mkdir(exist_ok=True)
     final.write_videofile(str(out), fps=FPS, codec="libx264",
                           audio_codec="aac", preset="medium")
