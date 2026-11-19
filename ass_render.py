@@ -136,31 +136,62 @@ def align_text_to_time(plain, words):
 _PUNCT = "，。！？、；：,.!?;: 　"
 
 
-def split_into_lines(aligned, max_chars, max_lines):
-    """把逐字列表切成若干行：每行<=max_chars，最多max_lines行，标点优先断。"""
-    items = list(aligned)
-    lines, i = [], 0
-    while i < len(items) and len(lines) < max_lines:
-        remaining = len(items) - i
-        if len(lines) == max_lines - 1 or remaining <= max_chars:
-            lines.append(items[i:]); i = len(items)
-            break
-        end = min(i + max_chars, len(items))
-        cut = -1
-        for j in range(end - 1, i, -1):
-            if items[j][0] in _PUNCT:
-                cut = j + 1
+_SOFT_BREAK = "，、；：,.!?;:"   # 句内软断点（逗号等）
+_HARD_BREAK = "。！？!?"        # 硬断点（句号等）
+
+
+def split_into_cues(aligned, cap, max_lines=2):
+    """把整句按语义切成多条字幕(cue)，每条最多 max_lines 行、每行<=cap字。
+    字号保持不变——长句靠多出几条字幕解决，绝不缩字号硬塞。
+    返回 [(items, [line1, line2...]), ...]。
+    """
+    total = len(aligned)
+    cues = []
+    i = 0
+    while i < total:
+        remain = total - i
+        # 本条最多能装多少字
+        block_cap = cap * max_lines
+        if remain <= block_cap:
+            block = aligned[i:]
+            i = total
+        else:
+            # 在 block_cap 范围内找最后的软/硬断点；找不到就硬切
+            search_end = min(i + block_cap, total)
+            cut = -1
+            for j in range(search_end - 1, i, -1):
+                if aligned[j][0] in _SOFT_BREAK or aligned[j][0] in _HARD_BREAK:
+                    cut = j + 1
+                    break
+            if cut <= i or cut - i > block_cap:
+                cut = search_end
+            block = aligned[i:cut]
+            i = cut
+        # 块内断成 <=max_lines 行
+        lines = []
+        for _ in range(max_lines):
+            if not block:
                 break
-        if cut <= i:
-            cut = end
-        lines.append(items[i:cut]); i = cut
-    if i < len(items) and lines:
-        lines[-1].extend(items[i:])       # 超出行数上限的并进最后一行
-    # 行首若是标点，挪回上一行
-    for k in range(1, len(lines)):
-        while lines[k] and lines[k][0][0] in _PUNCT and lines[k - 1]:
-            lines[k - 1].append(lines[k].pop(0))
-    return [ln for ln in lines if ln]
+            if len(block) <= cap:
+                lines.append(block); block = []; break
+            cut2 = -1
+            for j in range(cap - 1, 0, -1):
+                if block[j][0] in _SOFT_BREAK or block[j][0] in _HARD_BREAK:
+                    cut2 = j + 1
+                    break
+            if cut2 <= 0:
+                cut2 = cap
+            lines.append(block[:cut2]); block = block[cut2:]
+        if block and lines:            # 兜底：剩余并进最后行
+            lines[-1] = lines[-1] + block
+        # 行首标点挪回上一行
+        for k in range(1, len(lines)):
+            while lines[k] and lines[k][0][0] in _PUNCT and lines[k - 1]:
+                lines[k - 1].append(lines[k].pop(0))
+        lines = [ln for ln in lines if ln]
+        if lines:
+            cues.append(([it for ln in lines for it in ln], lines))
+    return cues
 
 
 def render_line(items, keep_kw, style, base, hl, kw_color, bold):
@@ -216,8 +247,10 @@ def build_ass(words, line_start, video_w=1280, video_h=720,
     kw_color = cfg.KEYWORD_COLOR
     vertical = video_h > video_w
 
-    # 竖屏放到 ~78（短视频冲击区间）；横屏放到 ~70（1920宽更清楚）
-    factor = 1.4 if vertical else 1.25
+    # 字号放大：抖音/小红书实践字幕"偏大"。竖屏 ~90、横屏 ~80
+    # （参考区间竖屏80-120/横屏40-60，取偏大端；竖屏留够每行9字保证断句自然，
+    #   长句靠多切字幕解决，不缩字号硬塞）
+    factor = 1.6 if vertical else 1.45
     max_size = int(sc["size"] * factor)
     min_size = int(sc["min_size"] * factor)
 
@@ -258,10 +291,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     aligned = align_text_to_time(source, words)
     if not aligned:
         return ass
-    start = min(a[1] for a in aligned)
-    end = max(a[2] for a in aligned)
 
-    # 按字体实测单字宽，从目标字号往下试：找到能在安全区内排下(<=2行、每行<=14字)的最大字号
+    # 字号固定为目标大字号，不再往下降（长句靠多切几条字幕解决）
+    fs = max_size
     from PIL import ImageFont
     fp = {"Microsoft YaHei": "msyhbd.ttc", "SimHei": "simhei.ttf",
           "KaiTi": "simkai.ttf", "SimSun": "simsunb.ttf",
@@ -272,32 +304,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             return ImageFont.truetype(font_path, size).getlength("永")
         except Exception:
             return float(size)
+    cw = char_w(fs)
+    cap = max(4, int(usable_w / cw))          # 目标字号下一行能放几个字
+    cap = min(cap, cfg.MAX_CHARS_PER_LINE)    # 硬上限 14 字
 
-    def cap_at(sz):
-        return min(cfg.MAX_CHARS_PER_LINE, max(1, int(usable_w / char_w(sz))))
-
-    fs = max_size
-    while fs > min_size:
-        cap = cap_at(fs)
-        trial = split_into_lines(aligned, cap, cfg.MAX_LINES)
-        if len(trial) <= cfg.MAX_LINES and all(len(ln) <= cap for ln in trial):
-            break
-        fs -= 2
-    cap = cap_at(fs)
-    lines = split_into_lines(aligned, cap, cfg.MAX_LINES)
-
-    # 每行最多 1 个关键词
-    rendered_lines = []
-    for ln in lines:
-        found = [it[3] for it in ln if it[3] in kw_idx]
-        rendered_lines.append(render_line(ln, found[0] if found else None,
-                                          style, base, hl, kw_color, bold))
-    kara = "\\N".join(rendered_lines)
+    cues = split_into_cues(aligned, cap, cfg.MAX_LINES)
     pop = "\\t(0,200,\\fscx108\\fscy108)\\t(200,400,\\fscx100\\fscy100)" \
         if style in ("karaoke", "word-highlight") else ""
-    dialogue = (f"Dialogue: 0,{time_to_ass(line_start+start)},{time_to_ass(line_start+end)}"
-                f",Default,,0,0,0,,{{\\fs{fs}\\fad(120,120){pop}}}{kara}")
-    return ass + dialogue + "\n"
+
+    out = []
+    for cue_items, lines in cues:
+        cstart = min(it[1] for it in cue_items)
+        cend = max(it[2] for it in cue_items)
+        rendered_lines = []
+        for ln in lines:
+            found = [it[3] for it in ln if it[3] in kw_idx]
+            rendered_lines.append(render_line(ln, found[0] if found else None,
+                                              style, base, hl, kw_color, bold))
+        kara = "\\N".join(rendered_lines)
+        out.append(f"Dialogue: 0,{time_to_ass(line_start+cstart)},{time_to_ass(line_start+cend)}"
+                   f",Default,,0,0,0,,{{\\fs{fs}\\fad(120,120){pop}}}{kara}")
+    return ass + "\n".join(out) + "\n"
 
 
 def burn(video_path, audio_path, text, line_start, out_path, video_w=1280,
