@@ -33,3 +33,6 @@ TTS_Clone/*.7z
 # 第三方测试素材（不分发，版权归原作者）
 vlog/tan店/*.mp4
 vlog/tan店/*.png
+
+# moviepy 临时音频
+*TEMP_MPY_wvf_snd.mp4
