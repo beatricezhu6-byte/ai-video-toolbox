@@ -201,32 +201,32 @@ def render_line(items, kw_idxs, style, base, hl, kw_color, bold):
         dur = max(1, int(round((e - s) * 100)))
         safe = ch.replace("{", "(").replace("}", ")")
         is_kw = idx in kw_idxs
+        # 关键词只横向放大(\fscx)+加粗+变色，绝不用纵向放大(\fscy)：
+        # libass 底部对齐时 \fscy>100 会抬高该行基线，导致带关键词的句子
+        # 比不带关键词的句子高一截——用户要求所有字幕同一高度，故去掉。
         if style == "bold-center":
-            # 白字黑边静态；全句只有关键词变红+放大，唯一视觉锚点
-            out.append(("{\\c" + kw_color + "\\b1\\fscx118\\fscy118}" + safe +
-                        "{\\c" + base + "\\b" + str(bold) + "\\fscx100\\fscy100}")
+            out.append(("{\\c" + kw_color + "\\b1\\fscx118}" + safe +
+                        "{\\c" + base + "\\b" + str(bold) + "\\fscx100}")
                        if is_kw else safe)
         elif style == "word-highlight":
-            # 念到变黄(\k + 次色)，念完回白；关键词全程红
             if is_kw:
-                out.append("{\\c" + kw_color + "\\b1\\fscx112\\fscy112}" + safe +
-                           "{\\c" + base + "\\b" + str(bold) + "\\fscx100\\fscy100}")
+                out.append("{\\c" + kw_color + "\\b1\\fscx112}" + safe +
+                           "{\\c" + base + "\\b" + str(bold) + "\\fscx100}")
             else:
                 out.append("{\\k" + str(dur) + "}" + safe)
         elif style == "karaoke":
-            # \kf 填充高亮，关键词红且放大
             if is_kw:
                 out.append("{\\2c" + kw_color + "\\kf" + str(dur) + "}"
-                           "{\\c" + kw_color + "\\b1\\fscx112\\fscy112}" + safe +
+                           "{\\c" + kw_color + "\\b1\\fscx112}" + safe +
                            "{\\c" + base + "\\2c" + hl + "\\b" + str(bold) +
-                           "\\fscx100\\fscy100}")
+                           "\\fscx100}")
             else:
                 out.append("{\\kf" + str(dur) + "}" + safe)
         elif style == "box":
             # 色块字：整句黄底色块(Style 里 BorderStyle=3)，关键词变色放大
             if is_kw:
-                out.append("{\\c" + cfg.BOX_KW_FG + "\\b1\\fscx115\\fscy115}" + safe +
-                           "{\\c" + cfg.BOX_FG + "\\b0\\fscx100\\fscy100}")
+                out.append("{\\c" + cfg.BOX_KW_FG + "\\b1\\fscx115}" + safe +
+                           "{\\c" + cfg.BOX_FG + "\\b0\\fscx100}")
             else:
                 out.append(safe)
         else:
@@ -310,7 +310,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     cap = min(cap, cfg.MAX_CHARS_PER_LINE)    # 硬上限 14 字
 
     cues = split_into_cues(aligned, cap, cfg.MAX_LINES)
-    pop = "\\t(0,200,\\fscx108\\fscy108)\\t(200,400,\\fscx100\\fscy100)" \
+    pop = "\\t(0,200,\\fscx108)\\t(200,400,\\fscx100)" \
         if style in ("karaoke", "word-highlight") else ""
 
     out = []
