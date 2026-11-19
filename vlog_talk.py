@@ -19,9 +19,9 @@ import mix_cut
 import ass_render as ar
 
 ROOT = Path(__file__).parent
-OUT_W, OUT_H = 1080, 1920
 FPS = 30
 SCENE = "通用"
+OUT_W, OUT_H = 1080, 1920   # 运行时按素材方向自动定（见 main）
 
 # 音色/语速统一从 settings.json 读（唯一真相源）
 import config_store as _cfg
@@ -39,8 +39,8 @@ LINES = [
 ]
 
 
-def fit_vertical(v):
-    """等比铺满 1080x1920，居中裁剪，不变形不留黑边。"""
+def fit_frame(v):
+    """按输出方向等比铺满、居中裁剪，不变形不留黑边。横竖通用。"""
     vw, vh = v.size
     scale = max(OUT_W / vw, OUT_H / vh)
     nw, nh = int(vw * scale), int(vh * scale)
@@ -59,7 +59,22 @@ def load_script(path):
     return lines, scene
 
 
+def detect_orientation(media):
+    """看第一段素材方向：宽>宽=横屏 1920x1080，否则竖屏 1080x1920。
+    返回 (w, h, 标签)。"""
+    try:
+        v = VideoFileClip(str(media[0]))
+        vw, vh = v.size
+        v.close()
+        if vw > vh:
+            return 1920, 1080, "横屏"
+    except Exception:
+        pass
+    return 1080, 1920, "竖屏"
+
+
 def main():
+    global OUT_W, OUT_H
     # 参数可选：[素材目录] [文案文件] [输出文件名]
     # 不传 = 保持原来的真人测试行为（硬编码文案 + real_faces 素材）
     media_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "vlog/real_faces"
@@ -79,7 +94,8 @@ def main():
     if not media:
         print("[X] 素材文件夹里没有视频:", media_dir)
         return 1
-    print(f"文案 {len(lines)} 句 / 素材 {len(media)} 段 / 场景 {use_scene}")
+    OUT_W, OUT_H, orient = detect_orientation(media)
+    print(f"文案 {len(lines)} 句 / 素材 {len(media)} 段 / 场景 {use_scene} / 输出 {orient} {OUT_W}x{OUT_H}")
     tmp = ROOT / "_tmp"
     tmp.mkdir(exist_ok=True)
     video_parts, audio_parts = [], []
@@ -109,7 +125,7 @@ def main():
         if v.duration < dur:
             from moviepy.editor import concatenate_videoclips as cat
             v = cat([v] * (int(dur / v.duration) + 1))
-        v = fit_vertical(v.subclip(0, dur))
+        v = fit_frame(v.subclip(0, dur))
 
         print("       专业逐字高亮字幕烧录中...")
         raw = tmp / f"talk_raw{i}.mp4"

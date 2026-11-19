@@ -19,10 +19,32 @@ DEFAULT_TOPIC = "一段日常vlog"
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"}
 
 
-def clip_info(folder):
-    files = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in VIDEO_EXT) if Path(folder).is_dir() else []
+def read_desc(folder):
+    """过渡功能：读素材说明.txt 的「序号 | 画面描述」。有就用，没有返回空。
+    等以后有真实素材/视觉模型，删掉这个文件即可自动回到看图猜测模式。"""
+    f = Path(folder) / "素材说明.txt"
+    if not f.exists():
+        return []
     out = []
-    for p in files:
+    for ln in f.read_text(encoding="utf-8").splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#") or "|" not in ln:
+            continue
+        desc = ln.split("|", 1)[1].strip()
+        if desc:
+            out.append(desc)
+    return out
+
+
+def clip_info(folder):
+    """返回素材线索列表，顺序必须和视频文件排序一致（文案才能对号入座）。"""
+    files = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in VIDEO_EXT) if Path(folder).is_dir() else []
+    descs = read_desc(folder)
+    out = []
+    for i, p in enumerate(files):
+        if i < len(descs):                       # 优先用人工写好的真实画面说明
+            out.append(descs[i])
+            continue
         dur = ""
         try:
             import vlog_make
@@ -33,22 +55,39 @@ def clip_info(folder):
                 dur = m.group(1)
         except Exception:
             pass
-        # 文件名去掉序号和扩展名当线索
         name = re.sub(r"^\d+[_.\-]?", "", p.stem)
         out.append(f"{name}" + (f"（{dur}）" if dur else ""))
+    if descs:
+        print(f"[用素材说明] 读到 {len(descs)} 段真实画面描述，文案按顺序对号入座")
     return out
 
 
 def build_prompt(lines, topic, n):
-    joined = "、".join(lines) if lines else "城市、自然、生活片段"
+    """lines 的先后顺序 = 视频片段的先后顺序，必须严格对应。"""
+    numbered = "\n".join(f"第{i+1}段：{s}" for i, s in enumerate(lines)) if lines else "第1段：生活片段"
     return (
-        "写" + str(n) + "句vlog短视频解说词，每句单独一行。\n"
-        "例子：\n"
+        "给vlog写解说词，一共" + str(n) + "句，每句单独一行。\n"
+        "【最重要】第1句必须写第1段画面，第2句必须写第2段画面，以此类推，一句对一段，绝不许打乱顺序或串段。\n"
+        "每句15到25个字，口语化有画面感；每句挑一个最重要的完整词用【】包住；只输出句子，不要编号和解释。\n"
+        "例子（第1段写晨光，第2段写老街）：\n"
         "清晨的【阳光】洒满窗台，新的一天开始了。\n"
         "走在这条【老街】上，时光仿佛慢了下来。\n"
-        "要求：每句15到25个字，口语化有画面感；每句挑一个最重要的词用【】包住；只输出句子，不要编号和解释。\n"
         "主题：" + topic + "\n"
-        "素材：" + joined + "\n"
+        "各段画面（按视频先后顺序）：\n" + numbered + "\n"
+        "解说词（严格按上面顺序，一行一段）：\n"
+    )
+
+
+def build_one_prompt(desc, topic):
+    """只喂一段画面，只让写一句——模型看不到别的段，物理上无法串段。"""
+    return (
+        "给vlog写一句解说词，只写这一句。\n"
+        "这句要描述下面这个画面，别提画面里没有的东西。\n"
+        "20到28个字，口语化有画面感；挑一个最重要的完整词用【】包住。\n"
+        "只输出这一句本身，不要编号、不要解释。\n"
+        "例子：清晨的【阳光】洒满窗台，新的一天开始了。\n"
+        "主题：" + topic + "\n"
+        "这段画面：" + desc + "\n"
         "解说词：\n"
     )
 
@@ -111,16 +150,19 @@ def main():
     lines = clip_info(ROOT / folder)
     print(f"素材 {len(lines)} 段: {lines}")
     print(f"主题: {topic} / 段数: {n}")
-    print("本地模型生成文案中（CPU，约30秒到2分钟）...")
-    try:
-        text = call_local_llm(build_prompt(lines, topic, n))
-    except Exception as e:
-        print(f"[X] 本地模型调用失败: {e}")
-        return 1
-    result = parse_lines(text, want=n)
+    # 逐段单独生成：每段只喂它自己的画面说明，模型看不到别的段，无法串段
+    result = []
+    for i, desc in enumerate(lines[:n]):
+        print(f"  第{i+1}/{n}段写文案...", flush=True)
+        try:
+            text = call_local_llm(build_one_prompt(desc, topic))
+            one = parse_lines(text, want=1)
+            result.append(one[0] if one else desc)   # 解析失败就用原始说明兜底
+        except Exception as e:
+            print(f"  [第{i+1}段生成失败，用画面说明兜底] {str(e)[:50]}")
+            result.append(desc)
     if not result:
-        print("[X] 没解析出文案。模型原始输出：")
-        print(text[:800])
+        print("[X] 没解析出文案")
         return 1
     # 取场景：优先 settings.json
     import config_store

@@ -90,13 +90,13 @@ summary::-webkit-details-marker{color:var(--accent)}
   <div class="grid">
     <div>
       <div class="card" style="border-color:var(--accent)">
-        <h2>一条龙 · AI写文案 + 竖屏成片</h2>
-        <div class="hint">放好素材 → 本地AI写解说 → 自动配音+逐字高亮字幕 → 竖屏成片。全程不联网。</div>
+        <h2>一条龙 · AI写文案 + 自动成片</h2>
+        <div class="hint">放好素材 → 本地AI写解说 → 自动配音+逐字高亮字幕 → 成片。横屏素材出横屏、竖屏素材出竖屏。全程不联网。</div>
         <div class="row">
           <div><label>主题</label><input type="text" id="atopic" value="一段日常vlog" placeholder="比如：秋天的城市漫步"></div>
           <div><label>素材文件夹</label><input type="text" id="afolder" value="vlog/clips" placeholder="相对工具箱目录"></div>
         </div>
-        <div class="actions"><button onclick="runAuto()">一键生成竖屏片</button></div>
+        <div class="actions"><button onclick="runAuto()">一键生成（方向随素材）</button></div>
         <div class="note">用本机小模型，写文案约30秒～2分钟。没装模型先运行 LLMLocal\download.bat。</div>
       </div>
       <div class="card">
