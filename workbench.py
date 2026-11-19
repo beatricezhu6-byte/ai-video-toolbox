@@ -100,6 +100,11 @@ def run_task(cmd, task_name, extra_env=None):
         src = archive_map.get(task_name)
         # 退出码1常是 moviepy 收尾删临时文件被拦，成片已写完——按文件有效判断
         ok = p.returncode == 0 or (src and (ROOT / src).exists() and (ROOT / src).stat().st_size > 100000)
+        # 成片验收（帖子做法：能播放不等于切对，验时长+音视频流）
+        if ok and src:
+            good, msg = verify_video(ROOT / src)
+            log(f"[验收] {msg}" if good else f"[验收失败] {msg}，不归档")
+            ok = ok and good
         if src and ok:
             f = ROOT / src
             proj = ROOT / "projects"
@@ -107,6 +112,11 @@ def run_task(cmd, task_name, extra_env=None):
             ts = time.strftime("%Y%m%d_%H%M%S")
             prefix = "VLOG竖" if "竖屏" in task_name else ("VLOG横" if "横屏" in task_name else "文案")
             dst = proj / f"{ts}_{prefix}.mp4"
+            # 同秒重跑不覆盖：存在则追加 _2/_3（帖子：文件名带时间戳+序号，重跑不覆盖正常输出）
+            seq = 2
+            while dst.exists():
+                dst = proj / f"{ts}_{prefix}_{seq}.mp4"
+                seq += 1
             try:
                 shutil.copy2(str(f), str(dst))
                 with state_lock:
@@ -114,6 +124,14 @@ def run_task(cmd, task_name, extra_env=None):
                 log(f"[归档] {dst.name}")
             except Exception as e:
                 log(f"[归档失败] {e}")
+        # 一条龙：脚本自己写进 projects/，这里补验收（不重复归档）
+        if task_name.startswith("一条龙"):
+            proj = ROOT / "projects"
+            newest = max(proj.glob("AI解说_*.mp4"), key=lambda x: x.stat().st_mtime, default=None) if proj.is_dir() else None
+            if newest:
+                good, msg = verify_video(newest)
+                log(f"[验收] {newest.name} {msg}" if good else f"[验收失败] {newest.name} {msg}")
+                ok = ok and good
         with state_lock:
             state["result"] = "ok" if ok else "fail"
         log(f"[完成] {'成功' if ok else '失败'}")
@@ -122,6 +140,35 @@ def run_task(cmd, task_name, extra_env=None):
     finally:
         with state_lock:
             state["running"] = False
+
+
+def verify_video(path):
+    """用 ffmpeg 探测成片：时长>1秒、视频流+音频流齐全。返回 (是否合格, 说明)。"""
+    import re
+    ff = ROOT / "ffmpeg_libass.exe"
+    if not ff.exists() or not Path(path).exists():
+        return False, "文件不存在"
+    try:
+        r = subprocess.run([str(ff), "-i", str(path)], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                           errors="replace", timeout=20,
+                           creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+        info = r.stdout
+        dur = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", info)
+        if not dur:
+            return False, "读不到时长"
+        secs = int(dur.group(1)) * 3600 + int(dur.group(2)) * 60 + float(dur.group(3))
+        if secs < 1:
+            return False, f"时长过短 {secs:.1f}s"
+        has_v = re.search(r"Stream #.*Video:", info) is not None
+        has_a = re.search(r"Stream #.*Audio:", info) is not None
+        if not has_v:
+            return False, "无视频流"
+        if not has_a:
+            return False, "无音频流"
+        return True, f"{secs:.1f}s 音视频正常"
+    except Exception as e:
+        return False, f"探测失败 {str(e)[:40]}"
 
 
 def list_videos(folder):

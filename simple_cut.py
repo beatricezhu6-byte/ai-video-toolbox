@@ -45,6 +45,9 @@ def main():
         return 1
 
     # 2) 自动勾选：done 行 + 所有句子
+    # 切点规则由 autocut 包内部决定，本工具无法改它的最小片段时长。
+    # 已知限制（按《自动剪辑总是乱剪》帖子的标准）：可能切出<3秒碎段、或在动词前下刀。
+    # 若成片出现碎段，用工作台的"手动剪辑"模式在 .md 里取消勾选对应句再重切。
     text = Path(md).read_text(encoding="utf-8")
     text = text.replace(
         "- [ ] <-- Mark if you are done editing.",

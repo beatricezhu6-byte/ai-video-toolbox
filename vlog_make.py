@@ -191,9 +191,9 @@ def find_silent_ranges(audio_path, min_silence=2.0, noise_db=-35):
     return list(zip(starts, ends))
 
 
-def trim_silence(v, min_silence=2.0, noise_db=-35, keep_edge=0.3):
-    """剔除素材中部的长静音段，保留头尾余量。整段静音则原样返回。
-    返回新的 clip（可能由多段拼成）。"""
+def trim_silence(v, min_silence=2.0, noise_db=-35, keep_edge=0.5):
+    """剔除素材中部的长静音段，保留头尾各0.5秒呼吸余量（只剔>=2秒长静音，0.3秒换气不停）。
+    短于3秒的碎段丢弃，避免切出没上下文的废片。整段静音则原样返回。"""
     import tempfile
     if v.audio is None:
         return v
@@ -224,13 +224,22 @@ def trim_silence(v, min_silence=2.0, noise_db=-35, keep_edge=0.3):
     if not cuts or len(cuts) == 1 and abs(cuts[0][1] - cuts[0][0] - v.duration) < 0.5:
         return v
 
+    # 帖子规则：片段>=3秒才有完整语义，丢弃过短碎段（首尾段即使短也保留）
+    filtered = []
+    for i, (a, b) in enumerate(cuts):
+        if b - a >= 3.0 or i == 0 or i == len(cuts) - 1:
+            filtered.append((a, b))
+    if not filtered:
+        return v
+    cuts = filtered
+
     total_keep = sum(b - a for a, b in cuts)
     if total_keep < v.duration * 0.3:   # 保留不足30%，可能整段静音，别剪
         return v
 
     from moviepy.editor import concatenate_videoclips
     pieces = [v.subclip(a, b) for a, b in cuts]
-    print(f"    [剔除静音 {len(ranges)} 处, {v.duration:.1f}s->{total_keep:.1f}s]")
+    print(f"    [剔除静音 {len(ranges)} 处, {v.duration:.1f}s->{total_keep:.1f}s, 保留{len(pieces)}段]")
     return concatenate_videoclips(pieces, method="chain")
 
 
