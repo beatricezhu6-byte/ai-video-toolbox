@@ -160,13 +160,22 @@ def verify_video(path):
         secs = int(dur.group(1)) * 3600 + int(dur.group(2)) * 60 + float(dur.group(3))
         if secs < 1:
             return False, f"时长过短 {secs:.1f}s"
-        has_v = re.search(r"Stream #.*Video:", info) is not None
+        vm = re.search(r"Stream #.*Video:\s*(\w+)", info)
+        has_v = vm is not None
         has_a = re.search(r"Stream #.*Audio:", info) is not None
         if not has_v:
             return False, "无视频流"
         if not has_a:
             return False, "无音频流"
-        return True, f"{secs:.1f}s 音视频正常"
+        # 编码/分辨率/帧率一并核对（CSDN：烧录后校验不能只看能播放）
+        codec = vm.group(1).lower()
+        rm = re.search(r"Stream #.*Video:.*?(\d{2,5})x(\d{2,5})", info)
+        fm = re.search(r"(\d+(?:\.\d+)?)\s*fps", info)
+        res = f"{rm.group(1)}x{rm.group(2)}" if rm else "?"
+        fps = f"{fm.group(1)}fps" if fm else "?fps"
+        if codec not in ("h264", "hevc", "av1"):
+            return False, f"编码异常 {codec} / {res} / {fps}"
+        return True, f"{secs:.1f}s 音视频正常 / {codec} {res} {fps}"
     except Exception as e:
         return False, f"探测失败 {str(e)[:40]}"
 

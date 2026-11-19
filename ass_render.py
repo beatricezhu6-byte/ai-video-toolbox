@@ -345,7 +345,7 @@ def burn(video_path, audio_path, text, line_start, out_path, video_w=1280,
     cmd = [get_ffmpeg(), "-y", "-i", in_abs,
            "-vf", f"ass={ass_file.name}",
            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "24",
-           "-an", out_abs]
+           "-movflags", "+faststart", "-an", out_abs]
     r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                        cwd=str(ass_file.parent))
     if not os.path.exists(out_path):
