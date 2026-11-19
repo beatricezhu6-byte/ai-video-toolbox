@@ -158,6 +158,7 @@ summary::-webkit-details-marker{color:var(--accent)}
         <textarea id="script"></textarea>
         <div class="row">
           <div><label>字幕场景</label><select id="mscene"><option>通用</option><option>知识</option><option>情感</option><option>商务</option><option>文艺</option></select></div>
+          <div><label>字幕玩法</label><select id="mstyle"><option value="karaoke">卡拉OK</option><option value="bold-center">经典大字</option><option value="word-highlight">逐词高亮</option><option value="box">色块字</option></select></div>
           <div><label>匹配模式</label><select id="mmode"><option value="shunxu">按顺序</option><option value="zhineng">智能匹配</option></select></div>
         </div>
         <details style="margin-top:10px">
@@ -269,7 +270,7 @@ function runVlog(){
     smart_crop:b($('vsmart')), loud_norm:b($('vloud')), auto_trim:b($('vtrim'))
   });
 }
-function runMix(){ run('mix',{scene:$('mscene').value}); }
+function runMix(){ run('mix',{scene:$('mscene').value,style:$('mstyle').value}); }
 function runWriter(){ run('writer'); }
 function runAuto(){ run('auto_vlog'); }
 // 滑块数值联动
@@ -354,6 +355,7 @@ async function loadSettings(){
   if($('vtrim'))$('vtrim').checked=!!v.auto_trim;
   // 文案页
   if($('mscene')&&su.scene)$('mscene').value=su.scene;
+  if($('mstyle')&&su.style)$('mstyle').value=su.style;
   if($('vmode')&&vo.mode)$('vmode').value=vo.mode;
   if($('vvoice')){
     $('vvoice').innerHTML=VOICES.map(([id,label])=>`<option value="${id}">${label}</option>`).join('');
@@ -376,6 +378,7 @@ function collectSettings(){
   SETTINGS.vlog.loud_norm=$('vloud').checked;
   SETTINGS.vlog.auto_trim=$('vtrim').checked;
   SETTINGS.subtitle.scene=$('mscene').value;
+  SETTINGS.subtitle.style=$('mstyle').value;
   SETTINGS.voice.mode=$('vmode').value;
   SETTINGS.voice.voice=$('vvoice').value;
   SETTINGS.voice.rate=(vr>=0?'+':'')+vr+'%';

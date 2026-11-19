@@ -28,6 +28,7 @@ _V = _cfg.load().get("voice", {})
 VOICE = _V.get("voice", "zh-CN-XiaoxiaoNeural")
 VOICE_RATE = _V.get("rate") if _V.get("mode") == "natural" else None
 VOICE_PITCH = _V.get("pitch") if _V.get("mode") == "natural" else None
+SUB_STYLE = _cfg.load().get("subtitle", {}).get("style", "karaoke")  # 字幕玩法
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"}
 OUT_W, OUT_H = 1280, 720          # 统一输出分辨率（16:9）
 FPS = 24
@@ -241,7 +242,7 @@ def main():
                               logger=None)
             try:
                 ass_render.burn(str(raw), audio_path, line, 0, str(burned),
-                                scene_name=scene_name)
+                                scene_name=scene_name, style=SUB_STYLE)
                 final_part = VideoFileClip(str(burned))
                 video_parts.append(final_part)
             except Exception as e:

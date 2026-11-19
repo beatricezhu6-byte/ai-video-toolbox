@@ -133,21 +133,109 @@ def align_text_to_time(plain, words):
     return result
 
 
+_PUNCT = "，。！？、；：,.!?;: 　"
+
+
+def split_into_lines(aligned, max_chars, max_lines):
+    """把逐字列表切成若干行：每行<=max_chars，最多max_lines行，标点优先断。"""
+    items = list(aligned)
+    lines, i = [], 0
+    while i < len(items) and len(lines) < max_lines:
+        remaining = len(items) - i
+        if len(lines) == max_lines - 1 or remaining <= max_chars:
+            lines.append(items[i:]); i = len(items)
+            break
+        end = min(i + max_chars, len(items))
+        cut = -1
+        for j in range(end - 1, i, -1):
+            if items[j][0] in _PUNCT:
+                cut = j + 1
+                break
+        if cut <= i:
+            cut = end
+        lines.append(items[i:cut]); i = cut
+    if i < len(items) and lines:
+        lines[-1].extend(items[i:])       # 超出行数上限的并进最后一行
+    # 行首若是标点，挪回上一行
+    for k in range(1, len(lines)):
+        while lines[k] and lines[k][0][0] in _PUNCT and lines[k - 1]:
+            lines[k - 1].append(lines[k].pop(0))
+    return [ln for ln in lines if ln]
+
+
+def render_line(items, keep_kw, style, base, hl, kw_color, bold):
+    """渲染一行字幕，返回 ASS 文本片段。keep_kw 为本行唯一保留高亮的关键词下标。"""
+    out = []
+    for ch, s, e, idx in items:
+        dur = max(1, int(round((e - s) * 100)))
+        safe = ch.replace("{", "(").replace("}", ")")
+        is_kw = keep_kw is not None and idx == keep_kw
+        if style == "bold-center":
+            # 白字黑边静态，关键词换色
+            out.append(("{\\c" + kw_color + "\\b1}" + safe +
+                        "{\\c" + base + "\\b" + str(bold) + "}") if is_kw else safe)
+        elif style == "word-highlight":
+            # 念到变黄(\k + 次色)，念完回白；关键词全程红
+            if is_kw:
+                out.append("{\\c" + kw_color + "\\b1\\fscx112\\fscy112}" + safe +
+                           "{\\c" + base + "\\b" + str(bold) + "\\fscx100\\fscy100}")
+            else:
+                out.append("{\\k" + str(dur) + "}" + safe)
+        elif style == "karaoke":
+            # \kf 填充高亮，关键词红且放大
+            if is_kw:
+                out.append("{\\2c" + kw_color + "\\kf" + str(dur) + "}"
+                           "{\\c" + kw_color + "\\b1\\fscx112\\fscy112}" + safe +
+                           "{\\c" + base + "\\2c" + hl + "\\b" + str(bold) +
+                           "\\fscx100\\fscy100}")
+            else:
+                out.append("{\\kf" + str(dur) + "}" + safe)
+        elif style == "box":
+            # 色块字：整句黄底色块(Style 里 BorderStyle=3)，关键词变色放大
+            if is_kw:
+                out.append("{\\c" + cfg.BOX_KW_FG + "\\b1\\fscx115\\fscy115}" + safe +
+                           "{\\c" + cfg.BOX_FG + "\\b0\\fscx100\\fscy100}")
+            else:
+                out.append(safe)
+        else:
+            out.append(safe)
+    return "".join(out)
+
+
 def build_ass(words, line_start, video_w=1280, video_h=720,
-              scene=None, kw_idx=None, plain=None):
-    """根据字级时间戳生成 ASS 字幕（逐字卡拉OK高亮 + 关键词强调）。
-    scene  : 场景配置字典（来自 字幕样式配置.py）
-    kw_idx : 关键词在整句里的字符下标集合
-    """
-    sc = scene or dict(font=FONT, size=FONT_SIZE, min_size=MIN_FONT,
-                       max_chars=MAX_LINE_CHARS, hl_color=HL_COLOR,
-                       base_color=BASE_COLOR, outline=OUTLINE, shadow=SHADOW, bold=BOLD)
+              scene=None, kw_idx=None, plain=None, style=None):
+    """生成 ASS 字幕：4 种风格 + 场景配色 + 安全区 + 断行规则。"""
+    sc = scene or cfg.get_scene(None)
+    style = style or sc.get("style") or cfg.DEFAULT_STYLE
+    if style not in cfg.STYLES:
+        style = cfg.DEFAULT_STYLE
     kw_idx = kw_idx or set()
-    font = sc["font"]; font_size = sc["size"]; min_size = sc["min_size"]
-    max_chars = sc["max_chars"]; base_color = sc["base_color"]
-    hl_color = sc["hl_color"]      # 逐字高亮色（SecondaryColour）
+
+    font = sc["font"]; base = sc["base_color"]; hl = sc["hl_color"]
     outline = sc["outline"]; shadow = sc["shadow"]; bold = sc.get("bold", -1)
     kw_color = cfg.KEYWORD_COLOR
+    vertical = video_h > video_w
+
+    # 竖屏字号放大（56 -> 约78，靠近短视频 72~90 区间）
+    factor = 1.4 if vertical else 1.0
+    max_size = int(sc["size"] * factor)
+    min_size = int(sc["min_size"] * factor)
+
+    # 平台安全区：底部避让、右侧避按钮、顶部预留
+    safe = cfg.get_safe(vertical)
+    margin_v = int(video_h * safe["bottom"])
+    margin_r = int(video_w * safe["right"])
+    margin_l = int(video_w * 0.06)
+    usable_w = video_w - margin_l - margin_r
+
+    # box 用 BorderStyle=3 画色块底；其余用普通描边
+    if style == "box":
+        primary, secondary = cfg.BOX_FG, cfg.BOX_BG
+        # libass 的 BorderStyle=3 用 OutlineColour 当色块底色
+        border_style, outline_color, back, outline = 3, cfg.BOX_BG, cfg.BOX_BG, 1
+    else:
+        primary, secondary = base, hl
+        border_style, outline_color, back = 1, "&H00000000", "&H80000000"
 
     ass = f"""[Script Info]
 ScriptType: v4.00+
@@ -158,7 +246,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font},{font_size},{base_color},{hl_color},&H00000000,&H80000000,{bold},0,0,0,100,100,0,0,1,{outline},{shadow},2,40,40,{int(video_h*0.10)},1
+Style: Default,{font},{max_size},{primary},{secondary},{outline_color},{back},{bold},0,0,0,100,100,0,0,{border_style},{outline},{shadow},2,{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -166,60 +254,61 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if not words:
         return ass
 
-    # 用原文渲染（不是 Whisper 的识别结果），保证字和关键词位置都准确
     source = plain if plain else "".join(w[0] for w in words)
     aligned = align_text_to_time(source, words)
     if not aligned:
         return ass
     start = min(a[1] for a in aligned)
     end = max(a[2] for a in aligned)
-    n = len(source)
-    usable_w = video_w * 0.84          # 左右各留 8% 边距
 
-    # 用 PIL 按实际字体测整句宽度，反推能单行放下的字号（ASS字宽估算不准会折行）
-    def measure_size():
-        from PIL import ImageFont
-        fp = {"Microsoft YaHei": "msyhbd.ttc", "SimHei": "simhei.ttf",
-              "KaiTi": "simkai.ttf", "SimSun": "simsunb.ttf",
-              "FangSong": "simfang.ttf"}.get(font, "msyhbd.ttc")
+    # 按字体实测单字宽，从目标字号往下试：找到能在安全区内排下(<=2行、每行<=14字)的最大字号
+    from PIL import ImageFont
+    fp = {"Microsoft YaHei": "msyhbd.ttc", "SimHei": "simhei.ttf",
+          "KaiTi": "simkai.ttf", "SimSun": "simsunb.ttf",
+          "FangSong": "simfang.ttf"}.get(font, "msyhbd.ttc")
+    font_path = "C:/Windows/Fonts/" + fp
+    def char_w(size):
         try:
-            f = ImageFont.truetype("C:/Windows/Fonts/" + fp, 100)  # 基准100px测宽
-            w100 = f.getlength(source)
-            if w100 <= 0:
-                return font_size
-            return int(100 * usable_w / w100)
+            return ImageFont.truetype(font_path, size).getlength("永")
         except Exception:
-            return int(usable_w / max(n, 1))
+            return float(size)
 
-    def render_char(ch, s, e, idx):
-        """渲染单个字（含关键词红）；返回 ASS 片段。"""
-        dur_cs = max(1, int(round((e - s) * 100)))
-        safe = ch.replace("{", "(").replace("}", ")")
-        if idx in kw_idx:
-            pre = "{\\2c" + kw_color + "\\kf" + str(dur_cs) + "}"
-            mid = "{\\c" + kw_color + "\\b1\\fscx112\\fscy112}"
-            post = "{\\c" + base_color + "\\2c" + hl_color + "\\b" + str(bold) + "\\fscx100\\fscy100}"
-            return pre + mid + safe + post
-        return "{\\kf" + str(dur_cs) + "}" + safe
+    def cap_at(sz):
+        return min(cfg.MAX_CHARS_PER_LINE, max(1, int(usable_w / char_w(sz))))
 
-    # 永远单行：字号由实测宽度决定，保证不折行；关键词在行内照常红
-    fs = max(min(min_size, 18), min(font_size, measure_size()))
-    kara = "".join(render_char(*a) for a in aligned)
+    fs = max_size
+    while fs > min_size:
+        cap = cap_at(fs)
+        trial = split_into_lines(aligned, cap, cfg.MAX_LINES)
+        if len(trial) <= cfg.MAX_LINES and all(len(ln) <= cap for ln in trial):
+            break
+        fs -= 2
+    cap = cap_at(fs)
+    lines = split_into_lines(aligned, cap, cfg.MAX_LINES)
+
+    # 每行最多 1 个关键词
+    rendered_lines = []
+    for ln in lines:
+        found = [it[3] for it in ln if it[3] in kw_idx]
+        rendered_lines.append(render_line(ln, found[0] if found else None,
+                                          style, base, hl, kw_color, bold))
+    kara = "\\N".join(rendered_lines)
+    pop = "\\t(0,200,\\fscx108\\fscy108)\\t(200,400,\\fscx100\\fscy100)" \
+        if style in ("karaoke", "word-highlight") else ""
     dialogue = (f"Dialogue: 0,{time_to_ass(line_start+start)},{time_to_ass(line_start+end)}"
-                f",Default,,0,0,0,,{{\\fs{fs}\\fad(120,120)"
-                f"\\t(0,200,\\fscx108\\fscy108)\\t(200,400,\\fscx100\\fscy100)}}{kara}")
+                f",Default,,0,0,0,,{{\\fs{fs}\\fad(120,120){pop}}}{kara}")
     return ass + dialogue + "\n"
 
 
 def burn(video_path, audio_path, text, line_start, out_path, video_w=1280,
-         video_h=720, scene_name=None):
-    """把一句配音+逐字高亮字幕烧到一段视频上（返回输出路径）。
-    text 可含【关键词】标记；scene_name 指定场景预设。"""
+         video_h=720, scene_name=None, style=None):
+    """把一句配音+字幕烧到一段视频上（返回输出路径）。
+    text 可含【关键词】标记；scene_name 场景预设；style 玩法风格。"""
     plain, kw_idx = parse_marked(text)       # 去掉【】，拿纯文本 + 关键词下标
     scene = cfg.get_scene(scene_name) if scene_name else None
     words = get_word_timestamps(audio_path, plain)
     ass = build_ass(words, line_start, video_w, video_h,
-                    scene=scene, kw_idx=kw_idx, plain=plain)
+                    scene=scene, kw_idx=kw_idx, plain=plain, style=style)
     ass_file = Path(out_path).with_suffix(".ass")
     ass_file.write_text(ass, encoding="utf-8")
     # Windows 下 ffmpeg ass 滤镜对绝对路径的冒号敏感：用相对文件名 + cwd 规避

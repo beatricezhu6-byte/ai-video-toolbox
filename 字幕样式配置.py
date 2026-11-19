@@ -1,72 +1,88 @@
 # -*- coding: utf-8 -*-
-"""字幕场景预设配置。
-用法：在 文案.txt 第一行写  #场景=场景名
-     例：#场景=知识
-不写默认用「通用」。
+"""字幕场景预设 + 玩法风格 + 排版安全区配置。
 
-每个场景字段：
-  font       : 字体名（ASS 用，见下方可选字体表）
-  size       : 基准字号
-  min_size   : 单行最小字号（长句自动缩，但不小于此值）
-  max_chars  : 超过这个字数开始自动缩小
-  hl_color   : 逐字高亮色（ASS 格式 &HAABBGGRR，注意是 BGR 顺序）
+用法：
+  文案第一行写 #场景=场景名   -> 决定字体和配色（通用/知识/情感/商务/文艺）
+  settings.json 里 subtitle.style -> 决定玩法（bold-center/word-highlight/karaoke/box）
+两者自由组合。不写分别默认「通用」+「karaoke」。
+
+场景字段：
+  font       : 字体名（ASS 用）
+  size       : 基准字号（竖屏会自动放大）
+  min_size   : 最小字号（长句缩小下限，竖屏同步放大）
+  max_chars  : 单行参考字数（真正的硬上限在 MAX_CHARS_PER_LINE）
+  hl_color   : 逐字高亮色（ASS 格式 &HAABBGGRR，注意 BGR 顺序）
   base_color : 未读到的字颜色
   outline    : 描边粗细
   shadow     : 投影
   bold       : 是否粗体 (-1 是 / 0 否)
+  style      : 该场景推荐的玩法（settings 里没指定时用）
 
 可选字体（本机已装）：
-  微软雅黑      Microsoft YaHei      (现代、通用、清晰)
-  微软雅黑粗    Microsoft YaHei      + bold
-  黑体          SimHei               (硬朗、标题感)
-  楷体          KaiTi                (文艺、人文、情感)
-  宋体          SimSun               (正式、书卷气)
-  仿宋          FangSong             (公文、稳重)
-  等线          DengXian             (简洁、细清)
+  微软雅黑 Microsoft YaHei / 黑体 SimHei / 楷体 KaiTi /
+  宋体 SimSun / 仿宋 FangSong / 等线 DengXian
 
-颜色速查（ASS &HAABBGGRR）：
-  亮黄  &H0000FFFF    白  &H00FFFFFF    红  &H000000FF
-  青蓝  &H00FFC800    橙  &H0060A0FF    绿  &H0000FF00
-  粉    &H00FF80FF    金  &H0055BFFF
+颜色速查（ASS &HAABBGGRR，BGR 顺序）：
+  白 &H00FFFFFF  亮黄 &H0000FFFF  红 &H000000FF  青蓝 &H00FFC800
+  橙 &H0060A0FF  绿 &H0000FF00   粉 &H00FF80FF  金 &H0055BFFF
 """
 
-# ============ 场景预设 ============
+# ============ 场景预设（字体 + 配色） ============
 SCENES = {
-    # 默认：抖音风，黄字高亮，最百搭
     "通用": dict(font="Microsoft YaHei", size=56, min_size=26, max_chars=20,
                hl_color="&H0000FFFF", base_color="&H00FFFFFF",
-               outline=4, shadow=2, bold=-1),
-
-    # 知识/干货：清爽白字+青蓝高亮，克制高级
+               outline=4, shadow=2, bold=-1, style="bold-center"),
     "知识": dict(font="Microsoft YaHei", size=54, min_size=26, max_chars=20,
-               hl_color="&H00FFC800", base_color="&H00FFFFFF",
-               outline=3, shadow=2, bold=-1),
-
-    # 情感/故事：楷体，人文味，暖橙高亮
+               hl_color="&H0000FFFF", base_color="&H00FFFFFF",
+               outline=3, shadow=2, bold=-1, style="word-highlight"),
     "情感": dict(font="KaiTi", size=56, min_size=26, max_chars=20,
                hl_color="&H0060A0FF", base_color="&H00FFFFFF",
-               outline=3, shadow=2, bold=0),
-
-    # 正式/商务：黑体粗，稳重，金黄高亮
+               outline=3, shadow=2, bold=0, style="karaoke"),
     "商务": dict(font="SimHei", size=52, min_size=24, max_chars=20,
-               hl_color="&H0055BFFF", base_color="&H00FFFFFF",
-               outline=4, shadow=2, bold=-1),
-
-    # 文艺/书卷：宋体，克制，粉色点缀
+               hl_color="&H0000FFFF", base_color="&H00FFFFFF",
+               outline=4, shadow=2, bold=-1, style="bold-center"),
     "文艺": dict(font="SimSun", size=54, min_size=26, max_chars=20,
                hl_color="&H00FF80FF", base_color="&H00FFFFFF",
-               outline=3, shadow=1, bold=0),
+               outline=3, shadow=1, bold=0, style="bold-center"),
 }
-
 DEFAULT_SCENE = "通用"
 
+# ============ 玩法风格 ============
+STYLES = {
+    "bold-center":    "经典大字：白字黑边、底部居中（口播/vlog 最稳）",
+    "word-highlight": "逐词高亮：念到变黄、念完回白（教程/干货）",
+    "karaoke":        "卡拉OK：当前字放大变色并保留（情绪/金句）",
+    "box":            "色块字：黄底黑字、关键词红底（促销/探店价格）",
+}
+DEFAULT_STYLE = "karaoke"
+
+# ============ 排版硬规则 ============
+MAX_CHARS_PER_LINE = 14   # 每行最多 14 个汉字（1080 宽一行）
+MAX_LINES = 2             # 每屏最多 2 行
+MAX_KEYWORD_PER_LINE = 1  # 每行最多高亮 1 个关键词
+
+# ============ 平台安全区（比例） ============
+# 竖屏短视频：底部标题/购物车、右侧点赞评论栏、顶部状态栏
+SAFE_VERTICAL = dict(bottom=0.24, right=0.15, top=0.08)
+# 横屏：底部只需轻微避让
+SAFE_HORIZONTAL = dict(bottom=0.10, right=0.05, top=0.04)
+
+# ============ box 风格配色 ============
+BOX_BG = "&H0000FFFF"       # 黄底色块
+BOX_FG = "&H00000000"       # 黑字
+BOX_KW_FG = "&H000000FF"    # 关键词红字（在黄底上放大突出）
+
 # ============ 关键词标记 ============
-# 在文案里用【】包住要强调的词，例：欢迎来到【智灵泉】
-# 关键词会用下面这个颜色常亮显示（不被逐字高亮覆盖）
+# 文案里用【】包住要强调的词，例：欢迎来到【智灵泉】
 KEYWORD_COLOR = "&H000000FF"   # 默认红；可改（见上方颜色速查）
-KEYWORD_BOLD = True            # 关键词加粗
+KEYWORD_BOLD = True
 
 
 def get_scene(name):
     """取场景配置，名字不存在就回退默认。"""
-    return SCENES.get(name, SCENES[DEFAULT_SCENE])
+    return SCENES.get(name) or SCENES[DEFAULT_SCENE]
+
+
+def get_safe(vertical):
+    """按画面方向取安全区比例。"""
+    return SAFE_VERTICAL if vertical else SAFE_HORIZONTAL

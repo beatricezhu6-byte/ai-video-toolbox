@@ -19,7 +19,7 @@ DEFAULT = {
         "multi": ["zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural",
                   "zh-CN-XiaoyiNeural", "zh-CN-YunjianNeural"],
     },
-    "subtitle": {"scene": "通用"},
+    "subtitle": {"scene": "通用", "style": "karaoke"},
 }
 
 

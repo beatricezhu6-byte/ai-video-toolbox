@@ -303,6 +303,15 @@ class Handler(BaseHTTPRequestHandler):
                     lines = [l for l in lines if not l.strip().startswith("#场景=")]
                     sf.write_text("#场景=" + str(params["scene"]) + "\n" + "\n".join(lines),
                                   encoding="utf-8")
+            # 字幕场景/玩法：同步进 settings.json，子进程启动时读取
+            if kind == "mix" and (params.get("scene") or params.get("style")):
+                import config_store
+                cfg = config_store.load()
+                if params.get("scene"):
+                    cfg.setdefault("subtitle", {})["scene"] = str(params["scene"])
+                if params.get("style"):
+                    cfg.setdefault("subtitle", {})["style"] = str(params["style"])
+                config_store.save(cfg)
             threading.Thread(target=run_task,
                              args=(cmds[kind], names[kind], extra_env), daemon=True).start()
             self._json({"ok": True})
