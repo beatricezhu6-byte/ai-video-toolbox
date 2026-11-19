@@ -45,6 +45,8 @@ SMART_CROP = _C.get("smart_crop", True)   # 智能裁剪：跟着人脸走
 AUTO_TRIM = _C.get("auto_trim", False)    # 自动剔除长静音段
 LOUDNESS_NORM = _C.get("loud_norm", True) # 响度统一到 -14 LUFS
 TARGET_LUFS = -14
+DUCK_BGM = _C.get("duck_bgm", True)       # 人声出现时 BGM 自动压低（sidechain 闪避）
+SILENCE_PAD = _C.get("silence_pad", 0.15) # 切点两侧留白秒数（防切掉字词起始音）
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"}
 # ====================
 
@@ -65,6 +67,7 @@ SORT_BY = os.environ.get("WB_SORT_BY", SORT_BY)
 SMART_CROP = _env("WB_SMART_CROP", lambda x: x.lower() in ("1","true","yes","on"), SMART_CROP)
 AUTO_TRIM = _env("WB_AUTO_TRIM", lambda x: x.lower() in ("1","true","yes","on"), AUTO_TRIM)
 LOUDNESS_NORM = _env("WB_LOUD_NORM", lambda x: x.lower() in ("1","true","yes","on"), LOUDNESS_NORM)
+DUCK_BGM = _env("WB_DUCK_BGM", lambda x: x.lower() in ("1","true","yes","on"), DUCK_BGM)
 
 
 def get_ffmpeg():
@@ -172,6 +175,10 @@ def smart_crop(v, fps=None):
     from moviepy.editor import VideoClip
     out = VideoClip(crop_at, duration=v.duration)
     out.fps = fps or v.fps or 24
+    # 关键：crop_at 造的新 VideoClip 默认不带音频，必须把原声挂回去，
+    # 否则开了人脸跟踪后原声丢失（闪避模式下 BGM 不再走 moviepy 混，就会彻底没声音）
+    if v.audio is not None:
+        out = out.set_audio(v.audio)
     print(f"    [人脸跟踪裁剪: 检测 {len(centers)} 个点]")
     return out
 
@@ -241,6 +248,34 @@ def trim_silence(v, min_silence=2.0, noise_db=-35, keep_edge=0.5):
     pieces = [v.subclip(a, b) for a, b in cuts]
     print(f"    [剔除静音 {len(ranges)} 处, {v.duration:.1f}s->{total_keep:.1f}s, 保留{len(pieces)}段]")
     return concatenate_videoclips(pieces, method="chain")
+
+
+def duck_bgm_mix(video_path, bgm_path, bgm_vol=0.15, duration=None):
+    """人声闪避 BGM：说话时把音乐压低，停顿时回升。
+    ffmpeg sidechaincompress：0:v 原声作 sidechain 触发，1:a BGM 被压。
+    成功后原地替换视频，返回 True。"""
+    ff = get_ffmpeg()
+    tmp = Path(video_path).with_name("_duck_tmp.mp4")
+    # 原声 [0:a] 复制两份：一份最终输出，一份作 sidechain 检测
+    # BGM [1:a] 循环到片长、调音量、被 sidechain 压低后与原声 amix
+    filt = (f"[0:a]asplit=2[vo][sc];"
+            f"[1:a]aloop=loop=-1:size=2e9,atrim=0:{duration:.3f},volume={bgm_vol}[bgraw];"
+            f"[bgraw][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=300:makeup=1[bgduck];"
+            f"[vo][bgduck]amix=inputs=2:duration=first:normalize=0,atrim=0:{duration:.3f}[aout]")
+    cmd = [ff, "-y", "-i", str(video_path), "-stream_loop", "-1", "-i", str(bgm_path),
+           "-filter_complex", filt, "-map", "0:v", "-map", "[aout]",
+           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(tmp)]
+    r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if tmp.exists() and tmp.stat().st_size > 0:
+        os.replace(str(tmp), str(video_path))
+        print("  [OK] 人声闪避完成")
+        return True
+    print("  [闪避失败，保留原混音]", r.stderr.decode("utf-8", "replace")[-200:])
+    try:
+        if tmp.exists(): tmp.unlink()
+    except Exception:
+        pass
+    return False
 
 
 def normalize_loudness(video_path, target=-14):
@@ -394,6 +429,8 @@ def main():
     final_video = final_video.set_fps(FPS)
 
     # 音频：原声 + BGM 混音
+    # 闪避模式：原声单独作为视频音轨写出，BGM 用 ffmpeg sidechain 后处理压低，
+    # 这样说话时音乐自动小声、停顿时回升（moviepy 的 CompositeAudioClip 做不到动态闪避）。
     audios = []
     if KEEP_AUDIO:
         for p in parts:
@@ -402,13 +439,20 @@ def main():
     bgm_path = media_dir.parent / "bgm.mp3"
     if not bgm_path.exists():
         bgm_path = Path(__file__).parent / "vlog/bgm.mp3"
-    if bgm_path.exists():
-        print(f"BGM: {bgm_path.name} (音量 {BGM_VOL})")
-        bgm = AudioFileClip(str(bgm_path)).volumex(BGM_VOL)
-        bgm = bgm.audio_loop(duration=final_video.duration)
-        audios.append(bgm)
+    has_bgm = bgm_path.exists()
+    duck_done = False
     if audios:
-        mixed = CompositeAudioClip(audios).set_duration(final_video.duration)
+        if has_bgm and DUCK_BGM:
+            # 只放原声；BGM 留到写出后用 ffmpeg sidechain 混
+            mixed = CompositeAudioClip(audios).set_duration(final_video.duration)
+        elif has_bgm:
+            print(f"BGM: {bgm_path.name} (音量 {BGM_VOL}, 固定混音)")
+            bgm = AudioFileClip(str(bgm_path)).volumex(BGM_VOL)
+            bgm = bgm.audio_loop(duration=final_video.duration)
+            audios.append(bgm)
+            mixed = CompositeAudioClip(audios).set_duration(final_video.duration)
+        else:
+            mixed = CompositeAudioClip(audios).set_duration(final_video.duration)
         final_video = final_video.set_audio(mixed)
 
     # 开头淡入 结尾淡出
@@ -421,6 +465,12 @@ def main():
     print("写出:", out)
     final_video.write_videofile(str(out), fps=FPS, codec="libx264",
                                 audio_codec="aac", preset="medium")
+
+    # 人声闪避 BGM：sidechaincompress——以原声为 sidechain，说话时压低 BGM，
+    # 停顿时回升。参考 FFmpeg 官方 sidechaincompress + 实测参数 ratio=8/release=300ms。
+    if has_bgm and DUCK_BGM and audios:
+        print(f"BGM 人声闪避中: {bgm_path.name} (底噪音量 {BGM_VOL}, 说话时压低)")
+        duck_done = duck_bgm_mix(out, bgm_path, BGM_VOL, final_video.duration)
 
     # 响度统一（多段素材/BGM 音量拉平到标准）
     if LOUDNESS_NORM:

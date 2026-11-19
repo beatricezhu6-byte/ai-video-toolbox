@@ -20,6 +20,7 @@ ROOT = Path(__file__).parent
 MIN_SEG = 3.0          # 片段最短秒数
 MERGE_GAP = 1.2        # 相邻句间隔小于此值就合并
 SENT_END = "。！？!?；;"  # 安全切点：句末标点
+CUT_PAD = 0.15         # 切点两侧留白：防切掉字词起始音（FFmpeg Cookbook 建议100-300ms）
 
 
 def parse_srt(path):
@@ -97,7 +98,13 @@ def plan_cuts(subs, picked, video_path=None):
             print(f"  [场景吸附跳过] {str(e)[:50]}")
     # 吸附后可能变短，再过滤一次
     out = [s for s in out if s["end"] - s["start"] >= MIN_SEG * 0.8]
-    return [(s["start"], s["end"], s["text"][:20]) for s in out]
+    # 切点两侧留白 0.15s：直接贴着字切会吞掉起始音/尾音，留一点 room tone 更自然
+    result = []
+    for s in out:
+        a = max(0.0, s["start"] - CUT_PAD)
+        b = s["end"] + CUT_PAD   # 上界在 render 里按视频时长 clamp
+        result.append((a, b, s["text"][:20]))
+    return result
 
 
 def render(video, segments, output):

@@ -135,6 +135,7 @@ summary::-webkit-details-marker{color:var(--accent)}
             <label style="margin:0"><input type="checkbox" id="vsmart" checked style="width:auto"> 智能跟人裁剪</label>
             <label style="margin:0"><input type="checkbox" id="vloud" checked style="width:auto"> 响度统一</label>
             <label style="margin:0"><input type="checkbox" id="vtrim" style="width:auto"> 剔除长静音</label>
+            <label style="margin:0"><input type="checkbox" id="vduck" checked style="width:auto"> 人声闪避BGM</label>
           </div>
         </details>
         <div class="actions">
@@ -235,6 +236,29 @@ summary::-webkit-details-marker{color:var(--accent)}
         <input type="text" id="acvideo" placeholder="C:\path\to\video.mp4">
         <div class="actions"><button onclick="run('autocut')">开始处理</button></div>
       </div>
+      <div class="card">
+        <h2>去填充词 / 重复镜头</h2>
+        <div class="hint">从转录字幕里标出「嗯啊那个」和说两遍的镜头，取消勾选后重切。不直接改视频，你可先看取消得对不对。</div>
+        <label>字幕 .srt</label><input type="text" id="fillsrt" placeholder="视频同名.srt">
+        <label>勾选表 .md</label><input type="text" id="fillmd" placeholder="视频同名.md">
+        <div class="actions"><button class="ghost" onclick="run('filler')">分析并标记</button></div>
+      </div>
+      <div class="card">
+        <h2>出片体检（QC）</h2>
+        <div class="hint">结构/响度/黑帧/字幕逐项核对，出一张12宫格接触表一眼看全片。</div>
+        <label>成片完整路径</label><input type="text" id="qcvideo" placeholder="C:\path\to\成片.mp4">
+        <div class="actions"><button class="ghost" onclick="run('qc')">开始体检</button></div>
+      </div>
+      <div class="card">
+        <h2>镜头摘要 · Top-K 集锦</h2>
+        <div class="hint">长素材按固定时长分块算运动量，自动挑最精彩的几块拼成短片。</div>
+        <label>素材完整路径</label><input type="text" id="shotvideo" placeholder="C:\path\to\素材.mp4">
+        <div class="row" style="margin-top:8px">
+          <div><label>每块秒数 <span id="shotblockv">20</span></label><input type="range" id="shotblock" min="5" max="40" step="5" value="20" style="width:100%" oninput="$('shotblockv').textContent=this.value"></div>
+          <div><label>选几块 <span id="shotkv">3</span></label><input type="range" id="shotk" min="1" max="8" step="1" value="3" style="width:100%" oninput="$('shotkv').textContent=this.value"></div>
+        </div>
+        <div class="actions"><button class="ghost" onclick="run('shots')">生成集锦</button></div>
+      </div>
     </div>
     <div class="card">
       <h2>运行日志</h2>
@@ -257,6 +281,12 @@ summary::-webkit-details-marker{color:var(--accent)}
     </div>
   </div>
   <div class="card">
+    <h2>发布素材包</h2>
+    <div class="hint">一条成片一次出齐：9:16 竖屏 + 16:9 横屏 + 1:1 方屏（横转竖用模糊铺底不裁画面）+ 3 张封面 + 标题/简介/话题文案 + ZIP。纯本地。</div>
+    <label>成片完整路径</label><input type="text" id="pubvideo" placeholder="C:\path\to\成片.mp4">
+    <div class="actions"><button class="ghost" onclick="run('publish')">生成发布包</button></div>
+  </div>
+  <div class="card">
     <h2>黄金样本验收</h2>
     <div class="hint">人工剪一条标准片放进来，工具每次出片和它比：时长/规格/画面差异。差异大就人工核对，不靠"能播放"交差。在上方成片卡片点「设为样本」可更换标准片。</div>
     <div id="goldenInfo" class="note">读取中…</div>
@@ -275,8 +305,8 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); $(t.dataset.p).classList.add('on');
 });
-const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog'};
-const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat'};
+const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',shots:'tlog',publish:'vlog'};
+const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',shots:'tstat',publish:'vstat'};
 let curKind='vlog_v';
 const VOICES=[
   ['zh-CN-XiaoxiaoNeural','晓晓·温柔女'],['zh-CN-YunxiNeural','云希·阳光男'],
@@ -295,6 +325,10 @@ async function run(kind,params){
   if(kind==='auto_vlog'){body.folder=$('afolder').value.trim()||'vlog/clips';body.topic=$('atopic').value.trim()||'一段日常vlog';}
   if(kind==='silence'){body.video=$('silvideo').value.trim();}
   if(kind==='autocut'){body.video=$('acvideo').value.trim();}
+  if(kind==='filler'){body.srt=$('fillsrt').value.trim();body.md=$('fillmd').value.trim();}
+  if(kind==='qc'){body.video=$('qcvideo').value.trim();}
+  if(kind==='shots'){body.video=$('shotvideo').value.trim();body.params={block:$('shotblock').value,k:$('shotk').value};}
+  if(kind==='publish'){body.video=$('pubvideo').value.trim();}
   if(params) body.params=params;
   const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();
@@ -307,7 +341,8 @@ function runVlog(){
     folder:$('vfolder').value.trim()||'vlog/clips',
     bgm_vol:$('bgmvol').value, transition:$('transition').value,
     max_clip:$('maxclip').value, sort_by:$('vsort').value,
-    smart_crop:b($('vsmart')), loud_norm:b($('vloud')), auto_trim:b($('vtrim'))
+    smart_crop:b($('vsmart')), loud_norm:b($('vloud')), auto_trim:b($('vtrim')),
+    duck_bgm:b($('vduck'))
   });
 }
 function runMix(){ run('mix',{scene:$('mscene').value,style:$('mstyle').value}); }
@@ -445,6 +480,7 @@ async function loadSettings(){
   if($('vsmart'))$('vsmart').checked=!!v.smart_crop;
   if($('vloud'))$('vloud').checked=!!v.loud_norm;
   if($('vtrim'))$('vtrim').checked=!!v.auto_trim;
+  if($('vduck'))$('vduck').checked=v.duck_bgm!==undefined?!!v.duck_bgm:true;
   // 文案页
   if($('mscene')&&su.scene)$('mscene').value=su.scene;
   if($('mstyle')&&su.style)$('mstyle').value=su.style;
@@ -470,6 +506,7 @@ function collectSettings(){
   SETTINGS.vlog.smart_crop=$('vsmart').checked;
   SETTINGS.vlog.loud_norm=$('vloud').checked;
   SETTINGS.vlog.auto_trim=$('vtrim').checked;
+  if($('vduck'))SETTINGS.vlog.duck_bgm=$('vduck').checked;
   SETTINGS.subtitle.scene=$('mscene').value;
   SETTINGS.subtitle.style=$('mstyle').value;
   if($('atemplate'))SETTINGS.subtitle.template=$('atemplate').value;

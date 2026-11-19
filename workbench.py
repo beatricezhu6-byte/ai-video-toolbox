@@ -430,12 +430,21 @@ class Handler(BaseHTTPRequestHandler):
                                  "vlog_final.mp4", "vertical", "--from-edl", data.get("edl", "")],
                 "edl_render_h": [str(PY), "vlog_make.py", data.get("folder", "vlog/clips"),
                                  "vlog_final.mp4", "horizontal", "--from-edl", data.get("edl", "")],
+                "filler": [str(PY), "filler_words.py", data.get("srt", ""), data.get("md", "")],
+                "qc": [str(PY), "qc_check.py", data.get("video", ""),
+                       "--sheet", str(ROOT / "vlog/_tmp/接触表.png")],
+                "shots": [str(PY), "video_shots.py", data.get("video", ""),
+                          "--block", str((_p.get("block") or 20)), "--topk", str(_p.get("k") or 3)],
+                "publish": [str(PY), "publish_pack.py", data.get("video", "")],
             }
             if kind not in cmds:
                 self._json({"ok": False, "msg": "未知任务"}, 400)
                 return
-            if kind in ("silence", "autocut") and not data.get("video"):
+            if kind in ("silence", "autocut", "qc", "shots", "publish") and not data.get("video"):
                 self._json({"ok": False, "msg": "请先填视频路径"}, 400)
+                return
+            if kind == "filler" and (not data.get("srt") or not data.get("md")):
+                self._json({"ok": False, "msg": "请填字幕.srt 和勾选.md 路径"}, 400)
                 return
             if kind in ("edl_render_v", "edl_render_h") and not data.get("edl"):
                 self._json({"ok": False, "msg": "请先选一张决策表"}, 400)
@@ -445,13 +454,16 @@ class Handler(BaseHTTPRequestHandler):
                 "mix": "文案成片", "silence": "去静音", "autocut": "字幕剪辑",
                 "writer": "本地AI写文案", "auto_vlog": "一条龙·AI文案竖屏成片",
                 "edl_make": "生成决策表", "edl_render_v": "VLOG 竖屏成片", "edl_render_h": "VLOG 横屏成片",
+                "filler": "去填充词/重复镜头", "qc": "出片体检QC", "shots": "镜头摘要集锦",
+                "publish": "发布素材包",
             }
             # UI 传来的参数 -> 环境变量（vlog）
             params = data.get("params", {}) or {}
             extra_env = {}
             for key, envname in (("bgm_vol", "WB_BGM_VOL"), ("transition", "WB_TRANSITION"),
                                  ("max_clip", "WB_MAX_CLIP"), ("smart_crop", "WB_SMART_CROP"),
-                                 ("auto_trim", "WB_AUTO_TRIM"), ("loud_norm", "WB_LOUD_NORM")):
+                                 ("auto_trim", "WB_AUTO_TRIM"), ("loud_norm", "WB_LOUD_NORM"),
+                                 ("duck_bgm", "WB_DUCK_BGM")):
                 if key in params:
                     extra_env[envname] = params[key]
             if "sort_by" in params:
@@ -499,8 +511,10 @@ class Handler(BaseHTTPRequestHandler):
             import config_store
             cfg = data.get("config", {})
             if isinstance(cfg, dict):
-                config_store.save(cfg)
-                self._json({"ok": True})
+                # 合并保存：前端可能只提交一部分（如只改 subtitle.template），
+                # 不能因此抹掉 vlog/voice 等其它配置（曾被局部POST覆盖过）
+                config_store.save(cfg, merge=True)
+                self._json({"ok": True, "config": config_store.load()})
             else:
                 self._json({"ok": False, "msg": "配置格式错误"}, 400)
         elif path == "/api/script":

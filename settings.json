@@ -1,7 +1,40 @@
 {
+  "vlog": {
+    "bgm_vol": 0.15,
+    "transition": 0.5,
+    "max_clip": 15,
+    "sort_by": "time",
+    "smart_crop": true,
+    "loud_norm": true,
+    "auto_trim": false,
+    "duck_bgm": true,
+    "silence_pad": 0.15
+  },
+  "voice": {
+    "mode": "natural",
+    "voice": "zh-CN-XiaoxiaoNeural",
+    "rate": "-8%",
+    "pitch": "-2Hz",
+    "multi": [
+      "zh-CN-XiaoxiaoNeural",
+      "zh-CN-YunxiNeural",
+      "zh-CN-XiaoyiNeural",
+      "zh-CN-YunjianNeural"
+    ]
+  },
   "subtitle": {
     "scene": "通用",
     "style": "bold-center",
     "template": "经典大字"
+  },
+  "filler": {
+    "remove_filler": true,
+    "remove_retake": true
+  },
+  "qc": {
+    "contact_sheet": true,
+    "black_frame": true,
+    "loudness": true,
+    "cut_word": true
   }
 }
