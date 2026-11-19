@@ -140,11 +140,60 @@ _SOFT_BREAK = "，、；：,.!?;:"   # 句内软断点（逗号等）
 _HARD_BREAK = "。！？!?"        # 硬断点（句号等）
 
 
-def split_into_cues(aligned, cap, max_lines=2):
+def _kw_blocks(kw_idx):
+    """把关键词下标集合切成连续块 [(首,尾),...]。
+    kw_idx 是 parse_marked 返回的『关键词每个字』的下标，例如
+    『帮忙换【收款码】真的方便』 -> {3,4,5} -> [(3,5)]。
+    """
+    blocks = []
+    for k in sorted(kw_idx):
+        if blocks and k == blocks[-1][1] + 1:
+            blocks[-1] = (blocks[-1][0], k)
+        else:
+            blocks.append((k, k))
+    return blocks
+
+
+def _safe_cut(seq, cut, lo, char_pos, kw_idx):
+    """硬切点防劈关键词。
+
+    判据：切点右侧第一个字在纯文本里的下标 boundary。若某个关键词块
+    [kmin,kmax] 满足 kmin < boundary <= kmax，说明切点正好劈在词中间
+    （如『收款 / 码』『流 / 水』）。此时把整个词块推到下一行；
+    词块已经在行首推不动，就整块留在当前行。
+
+    对『只标了首字』的旧调用也兼容：首字块 (k,k) 的边界判定会让切点
+    退到首字之前，不会把首字单独留在上一行。
+    """
+    if not kw_idx or cut <= lo or cut >= len(seq):
+        return cut
+    boundary = char_pos[cut]           # 切点右侧第一个字的纯文本下标
+    for kmin, kmax in _kw_blocks(kw_idx):
+        if kmin < boundary <= kmax:
+            # 词块被劈开。找块首字在本行 seq 里的位置
+            start = next((p for p in range(lo, len(seq))
+                          if char_pos[p] == kmin), None)
+            if start is not None and start > lo:
+                return start           # 整块推到下一行
+            # 块首就是行首，退不动 -> 整块留本行，切点推到块尾之后
+            end = next((p for p in range(lo, len(seq))
+                        if char_pos[p] == kmax), None)
+            if end is not None and end + 1 < len(seq):
+                return end + 1
+    return cut
+
+
+def split_into_cues(aligned, cap, max_lines=2, kw_idx=None):
     """把整句按语义切成多条字幕(cue)，每条最多 max_lines 行、每行<=cap字。
     字号保持不变——长句靠多出几条字幕解决，绝不缩字号硬塞。
+    硬切（范围内没标点）时绝不劈开【关键词】——把切点退到关键词之前。
     返回 [(items, [line1, line2...]), ...]。
     """
+    kw_idx = kw_idx or set()
+    # 关键词连同它后面的字是"不可拆块"；用每个字符的下标判断
+    char_pos = []       # aligned 里的位置 -> 该字符在 plain 的下标
+    for pos, it in enumerate(aligned):
+        char_pos.append(it[3] if len(it) > 3 else pos)
     total = len(aligned)
     cues = []
     i = 0
@@ -165,6 +214,7 @@ def split_into_cues(aligned, cap, max_lines=2):
                     break
             if cut <= i or cut - i > block_cap:
                 cut = search_end
+            cut = _safe_cut(aligned, cut, i, char_pos, kw_idx)
             block = aligned[i:cut]
             i = cut
         # 块内断成 <=max_lines 行
@@ -181,6 +231,9 @@ def split_into_cues(aligned, cap, max_lines=2):
                     break
             if cut2 <= 0:
                 cut2 = cap
+            # block 是 aligned 的一个切片，按块内的字符下标防劈关键词
+            cut2 = _safe_cut(block, cut2, 0,
+                             [it[3] if len(it) > 3 else k for k, it in enumerate(block)], kw_idx)
             lines.append(block[:cut2]); block = block[cut2:]
         if block and lines:            # 兜底：剩余并进最后行
             lines[-1] = lines[-1] + block
@@ -316,7 +369,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     cap = max(4, int(usable_w / cw))          # 目标字号下一行能放几个字
     cap = min(cap, cfg.MAX_CHARS_PER_LINE)    # 硬上限 14 字
 
-    cues = split_into_cues(aligned, cap, cfg.MAX_LINES)
+    cues = split_into_cues(aligned, cap, cfg.MAX_LINES, kw_idx=kw_idx)
     pop = "\\t(0,200,\\fscx108)\\t(200,400,\\fscx100)" \
         if style in ("karaoke", "word-highlight") else ""
 

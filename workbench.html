@@ -203,6 +203,8 @@ summary::-webkit-details-marker{color:var(--accent)}
           </div>
           <div class="actions"><button class="ghost" onclick="saveSettings()">保存音色设置</button></div>
         </details>
+        <label>素材文件夹（相对工具箱目录，留空=mixcut/clips）</label>
+        <input type="text" id="mfolder" value="mixcut/clips" placeholder="如 vlog/clips/抖音支付门店">
         <div class="actions">
           <button onclick="saveScript()">保存文案</button>
           <button onclick="runMix()">开始生成</button>
@@ -345,7 +347,7 @@ function runVlog(){
     duck_bgm:b($('vduck'))
   });
 }
-function runMix(){ run('mix',{scene:$('mscene').value,style:$('mstyle').value}); }
+function runMix(){ run('mix',{scene:$('mscene').value,style:$('mstyle').value,folder:$('mfolder').value.trim()||'mixcut/clips'}); }
 function runWriter(){ run('writer'); }
 function runAuto(resume){
   const body={kind:'auto_vlog',folder:$('afolder').value.trim()||'vlog/clips',
