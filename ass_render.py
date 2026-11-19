@@ -203,32 +203,30 @@ def render_line(items, kw_idxs, style, base, hl, kw_color, bold):
         dur = max(1, int(round((e - s) * 100)))
         safe = ch.replace("{", "(").replace("}", ")")
         is_kw = idx in kw_idxs
-        # 关键词只横向放大(\fscx)+加粗+变色，绝不用纵向放大(\fscy)：
-        # libass 底部对齐时 \fscy>100 会抬高该行基线，导致带关键词的句子
-        # 比不带关键词的句子高一截——用户要求所有字幕同一高度，故去掉。
+        # 关键词只变色+加粗，不做任何缩放：
+        # 横向\fscx会把字拉扁变形、纵向\fscy会抬高基线导致高低不齐。
+        # 红+粗已经够醒目，不变形、不影响对齐。
         if style == "bold-center":
-            out.append(("{\\c" + kw_color + "\\b1\\fscx118}" + safe +
-                        "{\\c" + base + "\\b" + str(bold_inline) + "\\fscx100}")
+            out.append(("{\\c" + kw_color + "\\b1}" + safe +
+                        "{\\c" + base + "\\b" + str(bold_inline) + "}")
                        if is_kw else safe)
         elif style == "word-highlight":
             if is_kw:
-                out.append("{\\c" + kw_color + "\\b1\\fscx112}" + safe +
-                           "{\\c" + base + "\\b" + str(bold_inline) + "\\fscx100}")
+                out.append("{\\c" + kw_color + "\\b1}" + safe +
+                           "{\\c" + base + "\\b" + str(bold_inline) + "}")
             else:
                 out.append("{\\k" + str(dur) + "}" + safe)
         elif style == "karaoke":
             if is_kw:
                 out.append("{\\2c" + kw_color + "\\kf" + str(dur) + "}"
-                           "{\\c" + kw_color + "\\b1\\fscx112}" + safe +
-                           "{\\c" + base + "\\2c" + hl + "\\b" + str(bold_inline) +
-                           "\\fscx100}")
+                           "{\\c" + kw_color + "\\b1}" + safe +
+                           "{\\c" + base + "\\2c" + hl + "\\b" + str(bold_inline) + "}")
             else:
                 out.append("{\\kf" + str(dur) + "}" + safe)
         elif style == "box":
-            # 色块字：整句黄底色块(Style 里 BorderStyle=3)，关键词变色放大
             if is_kw:
-                out.append("{\\c" + cfg.BOX_KW_FG + "\\b1\\fscx115}" + safe +
-                           "{\\c" + cfg.BOX_FG + "\\b0\\fscx100}")
+                out.append("{\\c" + cfg.BOX_KW_FG + "\\b1}" + safe +
+                           "{\\c" + cfg.BOX_FG + "\\b0}")
             else:
                 out.append(safe)
         else:
@@ -257,11 +255,11 @@ def build_ass(words, line_start, video_w=1280, video_h=720,
     max_size = int(sc["size"] * factor)
     min_size = int(sc["min_size"] * factor)
 
-    # 平台安全区：底部避让、右侧避按钮、顶部预留
+    # 平台安全区：底部避让 + 左右等边距（必须相等，否则底部居中会偏）。
+    # 左右边距对称取 right 比例，字幕真正的水平居中；底部按 bottom 比例避平台UI。
     safe = cfg.get_safe(vertical)
     margin_v = int(video_h * safe["bottom"])
-    margin_r = int(video_w * safe["right"])
-    margin_l = int(video_w * 0.06)
+    margin_l = margin_r = int(video_w * safe["right"])
     usable_w = video_w - margin_l - margin_r
 
     # box 用 BorderStyle=3 画色块底；其余用普通描边
