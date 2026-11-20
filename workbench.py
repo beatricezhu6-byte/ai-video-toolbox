@@ -64,7 +64,7 @@ def run_task(cmd, task_name, extra_env=None):
     _src_before = {}
     for _n, _rel in (("VLOG 竖屏成片", "vlog/vlog_final.mp4"),
                      ("VLOG 横屏成片", "vlog/vlog_final_horizontal.mp4"),
-                     ("文案成片", "mixcut/script_final.mp4")).items():
+                     ("文案成片", "mixcut/script_final.mp4")):
         _p = ROOT / _rel
         _src_before[_n] = _p.stat().st_mtime if _p.exists() else None
     try:
@@ -457,11 +457,15 @@ class Handler(BaseHTTPRequestHandler):
                 "publish": [str(PY), "publish_pack.py", data.get("video", "")],
                 "vlog_sub": [str(PY), "vlog_segment_sub.py", data.get("video", ""),
                              data.get("txt", str(ROOT / "mixcut/vlog_sub.txt"))],
+                "placard": [str(PY), "overlay_placard.py", data.get("video", ""),
+                            "--x=" + str(data.get("x", 0.58)),
+                            "--y=" + str(data.get("y", 0.24)),
+                            "--h=" + str(data.get("h", 0.62))],
             }
             if kind not in cmds:
                 self._json({"ok": False, "msg": "未知任务"}, 400)
                 return
-            if kind in ("silence", "autocut", "qc", "shots", "publish", "vlog_sub") and not data.get("video"):
+            if kind in ("silence", "autocut", "qc", "shots", "publish", "vlog_sub", "placard") and not data.get("video"):
                 self._json({"ok": False, "msg": "请先填视频路径"}, 400)
                 return
             if kind == "filler" and (not data.get("srt") or not data.get("md")):
@@ -477,6 +481,7 @@ class Handler(BaseHTTPRequestHandler):
                 "edl_make": "生成决策表", "edl_render_v": "VLOG 竖屏成片", "edl_render_h": "VLOG 横屏成片",
                 "filler": "去填充词/重复镜头", "qc": "出片体检QC", "shots": "镜头摘要集锦",
                 "publish": "发布素材包", "vlog_sub": "VLOG分段字幕",
+                "placard": "聚合码牌叠加",
             }
             # UI 传来的参数 -> 环境变量（vlog）
             params = data.get("params", {}) or {}

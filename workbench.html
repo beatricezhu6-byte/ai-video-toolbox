@@ -261,6 +261,17 @@ summary::-webkit-details-marker{color:var(--accent)}
         </div>
         <div class="actions"><button class="ghost" onclick="run('shots')">生成集锦</button></div>
       </div>
+      <div class="card">
+        <h2>聚合收款码叠加</h2>
+        <div class="hint">在收银台实拍画面上叠一块「微信/支付宝/抖音/银联」聚合码立牌，补上真实素材里没有聚合码的缺口。纯本地合成，不连网。先生成码牌图，再叠到视频上。</div>
+        <label>收银台视频完整路径</label><input type="text" id="plvideo" placeholder="C:\path\to\收银台.mp4">
+        <div class="row" style="margin-top:8px">
+          <div><label>横向位置 <span id="plxv">58</span>%</label><input type="range" id="plx" min="0" max="90" step="1" value="58" style="width:100%" oninput="$('plxv').textContent=this.value"></div>
+          <div><label>纵向位置 <span id="plyv">24</span>%</label><input type="range" id="ply" min="0" max="80" step="1" value="24" style="width:100%" oninput="$('plyv').textContent=this.value"></div>
+          <div><label>码牌高度 <span id="plhv">62</span>%</label><input type="range" id="plh" min="20" max="95" step="1" value="62" style="width:100%" oninput="$('plhv').textContent=this.value"></div>
+        </div>
+        <div class="actions"><button class="ghost" onclick="run('placard')">叠加码牌</button></div>
+      </div>
     </div>
     <div class="card">
       <h2>运行日志</h2>
@@ -307,7 +318,7 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); $(t.dataset.p).classList.add('on');
 });
-const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',shots:'tlog',publish:'vlog'};
+const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',shots:'tlog',publish:'vlog',vlog_sub:'tlog',placard:'tlog'};
 const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',shots:'tstat',publish:'vstat'};
 let curKind='vlog_v';
 const VOICES=[
@@ -331,6 +342,7 @@ async function run(kind,params){
   if(kind==='qc'){body.video=$('qcvideo').value.trim();}
   if(kind==='shots'){body.video=$('shotvideo').value.trim();body.params={block:$('shotblock').value,k:$('shotk').value};}
   if(kind==='publish'){body.video=$('pubvideo').value.trim();}
+  if(kind==='placard'){body.video=$('plvideo').value.trim();body.x=+$('plx').value/100;body.y=+$('ply').value/100;body.h=+$('plh').value/100;}
   if(params) body.params=params;
   const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();
