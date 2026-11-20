@@ -36,3 +36,8 @@ vlog/tan店/*.png
 
 # moviepy 临时音频
 *TEMP_MPY_wvf_snd.mp4
+
+# MeloTTS 第三方源码/样音（体积大，用下载脚本获取）
+_tts/melotts/
+_tts/*.wav
+_tts/*.zip

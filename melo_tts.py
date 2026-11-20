@@ -29,13 +29,42 @@ def _load():
     return _model, _spk_id
 
 
+def _ffmpeg():
+    full = HERE / "ffmpeg_libass.exe"
+    if full.exists():
+        return str(full)
+    import glob
+    return glob.glob(str(HERE / ".venv/Lib/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe"))[0]
+
+
+def _normalize(src, dst, target_lufs=-16.0):
+    """把单段配音拉到统一响度 + 轻压缩，消除段间忽大忽小、提升饱满度。
+    loudnorm 单遍 + acompressor；失败则退回原文件。"""
+    try:
+        filt = (f"loudnorm=I={target_lufs}:TP=-1.5:LRA=7,"
+                f"acompressor=threshold=-18dB:ratio=2:attack=15:release=120")
+        r = subprocess.run([_ffmpeg(), "-y", "-i", str(src),
+                            "-af", filt, "-ar", "44100", "-ac", "1", str(dst)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if r.returncode == 0 and Path(dst).exists() and Path(dst).stat().st_size > 1000:
+            Path(src).unlink(missing_ok=True)   # 归一化成功，删中间文件
+            return dst
+    except Exception as e:
+        print(f"  [响度归一化跳过] {str(e)[:80]}")
+    # 失败：把 src 内容挪到 dst
+    if str(src) != str(dst):
+        Path(dst).write_bytes(Path(src).read_bytes())
+    return dst
+
+
 def synth(text, out_path, speed=1.15):
-    """把中文文本合成到 out_path（wav），返回路径。失败返回 None。"""
+    """把中文文本合成到 out_path（wav），统一响度后返回。失败返回 None。"""
     try:
         m, spk = _load()
-        m.tts_to_file(text, spk, str(out_path), speed=speed)
-        if Path(out_path).exists() and Path(out_path).stat().st_size > 1000:
-            return out_path
+        raw = Path(str(out_path) + ".raw.wav")     # 先写原始，再归一化到 out_path
+        m.tts_to_file(text, spk, str(raw), speed=speed)
+        if raw.exists() and raw.stat().st_size > 1000:
+            return _normalize(raw, out_path)
     except Exception as e:
         print(f"  [MeloTTS失败] {str(e)[:120]}")
     return None

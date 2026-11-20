@@ -154,7 +154,23 @@ def _kw_blocks(kw_idx):
     return blocks
 
 
-def _safe_cut(seq, cut, lo, char_pos, kw_idx):
+def _word_boundaries(text):
+    """用 jieba 分词，返回可作为切点的字符下标集合（每个词的结束位置+1）。
+    这样硬切时不会把『清清楚楚』『更好做』这类词劈成两半。
+    jieba 不可用时降级为空集（退回原行为）。"""
+    try:
+        import jieba
+        bounds = set()
+        pos = 0
+        for w in jieba.cut(text):
+            pos += len(w)
+            bounds.add(pos)
+        return bounds
+    except Exception:
+        return set()
+
+
+def _safe_cut(seq, cut, lo, char_pos, kw_idx, word_bounds=None):
     """硬切点防劈关键词。
 
     判据：切点右侧第一个字在纯文本里的下标 boundary。若某个关键词块
@@ -180,6 +196,15 @@ def _safe_cut(seq, cut, lo, char_pos, kw_idx):
                         if char_pos[p] == kmax), None)
             if end is not None and end + 1 < len(seq):
                 return end + 1
+    # 词边界保护：切点若落在词中间，往前挪到最近的 jieba 词边界，
+    # 避免把"清清楚楚""更好做"劈开（普通词也要保护，不只是【】关键词）。
+    if word_bounds:
+        boundary = char_pos[cut] if cut < len(char_pos) else None
+        if boundary is not None and boundary not in word_bounds:
+            for p in range(cut - 1, lo, -1):
+                cp = char_pos[p] if p < len(char_pos) else None
+                if cp in word_bounds and p - lo >= 1:
+                    return p
     return cut
 
 
@@ -195,28 +220,45 @@ def split_into_cues(aligned, cap, max_lines=2, kw_idx=None):
     for pos, it in enumerate(aligned):
         char_pos.append(it[3] if len(it) > 3 else pos)
     total = len(aligned)
-    cues = []
+    plain_text = "".join(it[0] for it in aligned)
+    word_bounds = _word_boundaries(plain_text)   # jieba 词边界，防劈普通词
+    # ---- 第一步：先按"语义块"切分（硬标点断句 > 软标点短语），不劈词 ----
+    # 每条 cue 是一个语义块；块太长再按 cap 细切。这样短句（"一张码，全搞定！"）
+    # 不会被硬拆成"一张码，/全搞定！"，"每万元手续费清清楚楚"也不会被劈成两半。
+    blocks = []           # list of aligned 切片
     i = 0
     while i < total:
-        remain = total - i
-        # 本条最多能装多少字
-        block_cap = cap * max_lines
-        if remain <= block_cap:
-            block = aligned[i:]
-            i = total
+        limit = min(i + cap, total)          # cap 是按屏宽算的硬上限，不能放宽（会溢出）
+        # 先找范围内最靠后的硬标点（。！？）
+        hard = -1
+        for j in range(limit - 1, i, -1):
+            if aligned[j][0] in _HARD_BREAK:
+                hard = j + 1
+                break
+        if hard > i:
+            cut = hard
         else:
-            # 在 block_cap 范围内找最后的软/硬断点；找不到就硬切
-            search_end = min(i + block_cap, total)
-            cut = -1
-            for j in range(search_end - 1, i, -1):
-                if aligned[j][0] in _SOFT_BREAK or aligned[j][0] in _HARD_BREAK:
-                    cut = j + 1
+            # 没硬标点：找软标点（，、；：）
+            soft = -1
+            for j in range(limit - 1, i, -1):
+                if aligned[j][0] in _SOFT_BREAK:
+                    soft = j + 1
                     break
-            if cut <= i or cut - i > block_cap:
-                cut = search_end
-            cut = _safe_cut(aligned, cut, i, char_pos, kw_idx)
-            block = aligned[i:cut]
-            i = cut
+            cut = soft if soft > i else limit
+        cut = _safe_cut(aligned, cut, i, char_pos, kw_idx, word_bounds)
+        if cut <= i:
+            cut = min(i + cap, total)
+        blocks.append(aligned[i:cut])
+        i = cut
+
+    # ---- 第二步：短尾前并，避免"全覆盖！""方便！"这种短词孤立成条 ----
+    # 合并后允许比 cap 多 2 字（字幕有边距弹性），总比留个 3-4 字孤条好看。
+    if len(blocks) >= 2 and len(blocks[-1]) <= 4 and len(blocks[-2]) + len(blocks[-1]) <= cap + 2:
+        blocks[-2] = blocks[-2] + blocks[-1]
+        blocks.pop()
+
+    cues = []
+    for block in blocks:
         # 块内断成 <=max_lines 行
         lines = []
         for _ in range(max_lines):
@@ -231,9 +273,11 @@ def split_into_cues(aligned, cap, max_lines=2, kw_idx=None):
                     break
             if cut2 <= 0:
                 cut2 = cap
-            # block 是 aligned 的一个切片，按块内的字符下标防劈关键词
+            # block 是 aligned 的一个切片；块内词边界按块文本重算，避免全文下标错位
+            block_bounds = _word_boundaries("".join(it[0] for it in block))
             cut2 = _safe_cut(block, cut2, 0,
-                             [it[3] if len(it) > 3 else k for k, it in enumerate(block)], kw_idx)
+                             [it[3] if len(it) > 3 else k for k, it in enumerate(block)],
+                             kw_idx, block_bounds)
             lines.append(block[:cut2]); block = block[cut2:]
         if block and lines:            # 兜底：剩余并进最后行
             lines[-1] = lines[-1] + block
