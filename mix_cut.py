@@ -196,7 +196,20 @@ def main():
             style_name = raw_lines[0].split("=", 1)[1].strip()
             print(f"字幕玩法: {style_name}")
         raw_lines = raw_lines[1:]
-    lines = raw_lines
+    # 画面映射：文案里每段可用 #画面=关键词 指定该段素材（按文件名匹配）。
+    # 让字幕和画面按语义一一对应，不靠顺序轮播，也不靠关键词瞎匹配。
+    lines, shot_hints = [], []
+    pending_shot = ""
+    for ln in raw_lines:
+        if ln.startswith("#画面="):
+            pending_shot = ln.split("=", 1)[1].strip()
+            continue
+        lines.append(ln)
+        shot_hints.append(pending_shot)
+        pending_shot = ""
+    has_shot_map = any(shot_hints)
+    if has_shot_map:
+        print(f"画面映射: 启用（{sum(1 for h in shot_hints if h)}/{len(shot_hints)} 段指定）")
     if not lines:
         print("[X] 文案是空的")
         return 1
@@ -223,7 +236,31 @@ def main():
         if not audio_path:
             continue
 
-        if mode in ("智能", "zhineng"):
+        # 优先级：#画面= 显式映射 > 智能关键词 > 顺序轮播
+        hint = shot_hints[i] if i < len(shot_hints) else ""
+        if hint:
+            # 支持 | 分隔多个候选关键词，按出现顺序逐个匹配文件名
+            cands = [t.strip() for t in hint.split("|") if t.strip()]
+            idx = None
+            for t in cands:
+                for k, c in enumerate(clips):
+                    if k not in used and t in c.name:
+                        idx = k
+                        break
+                if idx is not None:
+                    break
+            if idx is None:  # 候选都被用了：允许复用第一个命中的
+                for t in cands:
+                    for k, c in enumerate(clips):
+                        if t in c.name:
+                            idx = k
+                            break
+                    if idx is not None:
+                        break
+            if idx is None:
+                idx = i % len(clips)
+            print(f"       [画面映射] {hint}")
+        elif mode in ("智能", "zhineng"):
             idx = keyword_match(line, [c.name for c in clips])
             toks = re.findall(r"[\u4e00-\u9fa5]{2,}|[a-zA-Z]{2,}", line.lower())
             if idx in used or not any(t in clips[idx].name.lower() for t in toks):
