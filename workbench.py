@@ -59,6 +59,14 @@ def run_task(cmd, task_name, extra_env=None):
         for k, v in extra_env.items():
             if v is not None:
                 env[k] = str(v)
+    # 记录成片源文件在任务开始前的修改时间：归档时必须确认本次真的重写了，
+    # 否则脚本中途失败(returncode=1)时会把上一次的旧片当成本次成果归档。
+    _src_before = {}
+    for _n, _rel in (("VLOG 竖屏成片", "vlog/vlog_final.mp4"),
+                     ("VLOG 横屏成片", "vlog/vlog_final_horizontal.mp4"),
+                     ("文案成片", "mixcut/script_final.mp4")).items():
+        _p = ROOT / _rel
+        _src_before[_n] = _p.stat().st_mtime if _p.exists() else None
     try:
         p = subprocess.Popen(
             cmd, cwd=str(ROOT), env=env,
@@ -106,6 +114,16 @@ def run_task(cmd, task_name, extra_env=None):
         src = archive_map.get(task_name)
         # 退出码1常是 moviepy 收尾删临时文件被拦，成片已写完——按文件有效判断
         ok = p.returncode == 0 or (src and (ROOT / src).exists() and (ROOT / src).stat().st_size > 100000)
+        # 关键：即使文件有效，也必须是本次任务重写过的（mtime 晚于任务开始），
+        # 否则脚本中途失败时会把旧片当新成果归档（曾导致改了文案却出片不变）。
+        if ok and src:
+            _f = ROOT / src
+            _before = _src_before.get(task_name)
+            _now = _f.stat().st_mtime if _f.exists() else None
+            _rewritten = _now is not None and (_before is None or _now > _before + 0.5)
+            if not _rewritten:
+                log("[归档跳过] 本次未产出新成片（源文件未在本次任务中更新），拒绝归档旧片")
+                ok = False
         # 成片验收（帖子做法：能播放不等于切对，验时长+音视频流）
         if ok and src:
             good, msg = verify_video(ROOT / src)

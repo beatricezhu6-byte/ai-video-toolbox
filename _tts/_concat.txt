@@ -1,0 +1,3 @@
+file 'C:\Users\Administrator\Desktop\AIVideoToolbox\_tts\passion_A_当前.wav'
+file 'C:\Users\Administrator\Desktop\AIVideoToolbox\_tts\passion_B_更快.wav'
+file 'C:\Users\Administrator\Desktop\AIVideoToolbox\_tts\passion_C_最强.wav'

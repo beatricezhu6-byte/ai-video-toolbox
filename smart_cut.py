@@ -54,32 +54,43 @@ def plan_cuts(subs, picked, video_path=None):
     chosen = sorted([s for s in subs if s["index"] in picked], key=lambda x: x["start"])
     if not chosen:
         return []
-    # 1) 相邻句合并（间隔<MERGE_GAP）
+    # 1) 相邻句合并（间隔<MERGE_GAP 且 srt 下标连续——绝不跨越被跳过的句子）
     merged = []
     for s in chosen:
-        if merged and s["start"] - merged[-1]["end"] < MERGE_GAP:
+        if merged and s["start"] - merged[-1]["end"] < MERGE_GAP \
+                and s["index"] == merged[-1].get("_last_idx", -1) + 1:
             merged[-1]["end"] = s["end"]
             merged[-1]["text"] += s["text"]
+            merged[-1]["_last_idx"] = s["index"]
         else:
-            merged.append(dict(s))
-    # 2) 句末不完整（不以标点结束）→ 和下一句合并，绝不在半句/动词前切
+            d = dict(s)
+            d["_last_idx"] = s["index"]
+            merged.append(d)
+    # 2) 句末不完整（不以标点结束）→ 只和"原本紧邻的下一句"合并，绝不在半句/动词前切。
+    #    关键：必须下标连续，否则会把用户明确跳过的区间也吞进来（曾导致全选变1段、跳过无效）。
     fixed = []
     for s in merged:
-        if fixed and not fixed[-1]["text"].rstrip().endswith(tuple(SENT_END)):
+        if (fixed and not fixed[-1]["text"].rstrip().endswith(tuple(SENT_END))
+                and s["index"] == fixed[-1].get("_last_idx", -1) + 1):
             fixed[-1]["end"] = s["end"]
             fixed[-1]["text"] += s["text"]
+            fixed[-1]["_last_idx"] = s["index"]
         else:
             fixed.append(dict(s))
-    # 3) <3s 碎段并入相邻（末段并前一段）
+    # 3) <3s 碎段并入相邻（只在下标连续时并，不跨越被跳过的区间）
     out = []
     for s in fixed:
-        if out and s["end"] - s["start"] < MIN_SEG:
+        if (out and s["end"] - s["start"] < MIN_SEG
+                and s["index"] == out[-1].get("_last_idx", -1) + 1):
             out[-1]["end"] = s["end"]
+            out[-1]["_last_idx"] = s["index"]
         else:
             out.append(dict(s))
-    if len(out) >= 2 and out[-1]["end"] - out[-1]["start"] < MIN_SEG:
+    if len(out) >= 2 and out[-1]["end"] - out[-1]["start"] < MIN_SEG \
+            and out[-1]["index"] == out[-2].get("_last_idx", -1) + 1:
         last = out.pop()
         out[-1]["end"] = last["end"]
+        out[-1]["_last_idx"] = last["index"]
 
     # 4) 切点吸附到最近场景边界（±1.5s 内），避免切在镜头中间
     if video_path:
