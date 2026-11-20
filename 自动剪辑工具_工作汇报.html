@@ -121,7 +121,7 @@
         <article class="work-card"><div class="work-top"><span class="work-no">03</span><h3>视频与字幕管线</h3><span class="tag">FFmpeg</span></div><p><strong>底层用 FFmpeg 做转码、场景检测、响度处理，libass 烧录 ASS 字幕。</strong>Whisper 产出字级时间戳，生成逐字高亮特效；结巴分词护住词边界；BGM 用 sidechaincompress 人声闪避实现说话压低、停顿回升。输出统一 yuv420p + faststart。</p></article>
         <article class="work-card"><div class="work-top"><span class="work-no">04</span><h3>工作台与调度</h3><span class="tag">零第三方框架</span></div><p><strong>图形工作台用 Python 标准库 http.server 实现，不引入 Web 框架。</strong>前端单页与后端任务队列通过 HTTP 接口通信，后台跑任务、实时回传日志、成片自动归档。配置集中在 settings.json，局部修改按合并写入，避免整份覆盖。</p></article>
         <article class="work-card"><div class="work-top"><span class="work-no">05</span><h3>决策表与断点续跑</h3><span class="tag">可复现</span></div><p><strong>切点决策写成 EDL JSON，改切点不用重跑 AI；长流程支持断点续跑。</strong>素材和主题没变就跳过已完成步骤，既省时间也让每次产出可追溯、可复现。</p></article>
-        <article class="work-card"><div class="work-top"><span class="work-no">06</span><h3>约束说明书 Agent.md</h3><span class="tag">质量护栏</span></div><p><strong>用一份"给 AI 的边界说明书"约束代码行为，而不是写操作流水账。</strong>例如字幕不许劈词、素材方向必须匹配输出、出片必须过 QC、配置必须合并保存。把踩过的坑固化成规则，防止后续改动走回头路。</p></article>
+        <article class="work-card"><div class="work-top"><span class="work-no">06</span><h3>约束说明书 Agent.md</h3><span class="tag">质量护栏</span></div><p><strong>用一份"给 AI 的边界说明书"约束代码行为，而不是写操作流水账。</strong>把踩过的坑固化成规则，防止后续改动走回头路。</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px"><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">一、说话（交互约束）</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">二、节奏（决策约束）</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">三、内容要求</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">四、做事（工程约束）</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">五、严谨性（不许糊弄）</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">六、交付形态</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">七、对外与分享</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">八、环境约束</div></div></article>
       </div>
     </section>
 
@@ -179,18 +179,6 @@
         <div class="verify-card"><b>逐帧抽帧</b><p>每段素材抽首/中/尾三帧，确认整段稳定、没跑偏成健康码或无关画面。</p></div>
         <div class="verify-card"><b>接触表核对</b><p>成片按时间抽格拼成接触表，逐格看字幕和画面是否讲同一件事。</p></div>
         <div class="verify-card"><b>规格验收</b><p>时长、编码、分辨率、音视频流逐项核对，写进日志再归档。</p></div>
-      </div>
-    </section>
-
-    <section class="section" id="agentshot">
-      <div class="section-head"><h2>Agent.md 约束说明书</h2><p>给 AI 的边界清单 · 不是操作流水账</p></div>
-      <div class="work-grid">
-        <article class="work-card"><div class="work-top"><span class="work-no">01</span><h3>素材方向匹配输出</h3><span class="tag">硬约束</span></div><p><strong>横屏素材出横屏，竖屏出竖屏，绝不硬裁。</strong>按素材实际方向决定输出，避免变形和运镜头晕。</p></article>
-        <article class="work-card"><div class="work-top"><span class="work-no">02</span><h3>字幕单行、不劈词</h3><span class="tag">硬约束</span></div><p><strong>按语义断句，关键词只标红加粗、不变形。</strong>「收款码」不许切成「收款/码」，一行放不下宁可多切一条。</p></article>
-        <article class="work-card"><div class="work-top"><span class="work-no">03</span><h3>画面跟字幕走</h3><span class="tag">硬约束</span></div><p><strong>字幕和画面逐段对应，不许顺序轮播。</strong>文案里逐段指定素材，改完抽接触表核对。</p></article>
-        <article class="work-card"><div class="work-top"><span class="work-no">04</span><h3>出片必过 QC 门禁</h3><span class="tag">门禁</span></div><p><strong>结构、响度、黑场、字幕逐项核对。</strong>不靠「能播放」交差，偏离目标就报出来。</p></article>
-        <article class="work-card"><div class="work-top"><span class="work-no">05</span><h3>一切走工作台</h3><span class="tag">交付</span></div><p><strong>点按钮干活，不用命令行手动调脚本。</strong>目的是实测工具体验，暴露问题再修。</p></article>
-        <article class="work-card"><div class="work-top"><span class="work-no">06</span><h3>改完必须实测</h3><span class="tag">严谨</span></div><p><strong>改代码重启服务，抽帧验收不靠猜。</strong>配置合并保存、成片确认真的变了才算完成。</p></article>
       </div>
     </section>
 
