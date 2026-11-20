@@ -20,7 +20,9 @@
       "zh-CN-YunxiNeural",
       "zh-CN-XiaoyiNeural",
       "zh-CN-YunjianNeural"
-    ]
+    ],
+    "engine": "melo",
+    "melo_speed": 1.15
   },
   "subtitle": {
     "scene": "通用",

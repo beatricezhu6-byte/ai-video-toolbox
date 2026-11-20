@@ -28,6 +28,8 @@ _V = _cfg.load().get("voice", {})
 VOICE = _V.get("voice", "zh-CN-XiaoxiaoNeural")
 VOICE_RATE = _V.get("rate") if _V.get("mode") == "natural" else None
 VOICE_PITCH = _V.get("pitch") if _V.get("mode") == "natural" else None
+VOICE_ENGINE = _V.get("engine", "edge")   # edge=在线edge-tts / melo=本地MeloTTS（CPU离线更自然）
+MELO_SPEED = float(_V.get("melo_speed", 1.15))
 SUB_STYLE = _cfg.load().get("subtitle", {}).get("style", "karaoke")  # 字幕玩法
 SUB_TEMPLATE = _cfg.load().get("subtitle", {}).get("template", "")    # 成品字幕模板
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"}
@@ -50,6 +52,12 @@ def tts_line(text, out_audio, voice=None, rate=None, pitch=None, volume=None):
     voice 指定音色；rate/pitch/volume 调自然度（如 rate='-8%'、pitch='-2Hz'）。
     不传则用默认值，保持原调用不变。返回实际音频路径，失败返回 None。"""
     import time
+    # 本地 MeloTTS 引擎：更自然、离线；输出 wav（改后缀）
+    if VOICE_ENGINE == "melo":
+        import melo_tts
+        wav_path = str(Path(out_audio).with_suffix(".wav"))
+        got = melo_tts.synth(text, wav_path, speed=MELO_SPEED)
+        return got
     use_voice = voice or VOICE
     kw = {}
     if rate: kw["rate"] = rate
