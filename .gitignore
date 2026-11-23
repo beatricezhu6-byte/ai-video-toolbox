@@ -41,3 +41,6 @@ vlog/tan店/*.png
 _tts/melotts/
 _tts/*.wav
 _tts/*.zip
+
+# 汇报页（每周新建，不进仓库；本地保留）
+*汇报*.html
