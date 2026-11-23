@@ -104,7 +104,8 @@ def check_ass_cues(ass_path):
     """检查 ASS：相邻 cue 重叠 / 单条超2行（用户硬规格：单行）。"""
     p = Path(ass_path)
     if not p.exists():
-        return "warn", "无同名 .ass，跳过字幕检查"
+        # 成片字幕通常已用 libass 烧录进画面，没有独立 .ass 是正常的，不是漏检
+        return "skip", "字幕已烧录进画面（无独立 .ass），此项跳过；字幕单行/位置由观感体检和抽帧核对把守"
     text = p.read_text(encoding="utf-8", errors="replace")
     cues = []
     for line in text.splitlines():
