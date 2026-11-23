@@ -52,9 +52,14 @@ def find_keyword(text):
     for kw in KEYWORDS:
         pos = text.find(kw)
         if pos >= 0 and kw not in STOP:
-            hits.append((len(kw), pos, kw))   # 长词优先
+            # 长词优先；长度相同时取句中靠前的词（主题词一般在前）。
+            # 存 -pos：max 会挑 pos 最小的，即最靠前那个。
+            # 之前直接存 pos，同长度会挑最靠后的——"美甲新品上线，预约享优惠"
+            # 就标成了"优惠"而不是"美甲"。
+            hits.append((len(kw), -pos, kw))
     if hits:
-        _, pos, kw = max(hits)
+        _, negpos, kw = max(hits)
+        pos = -negpos
         return kw, pos, pos + len(kw)
     # 词库没命中：找数字+量词短语（如"每万元""3秒"）
     import re
