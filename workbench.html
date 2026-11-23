@@ -79,10 +79,45 @@ summary::-webkit-details-marker{color:var(--accent)}
 </header>
 
 <div class="tabs">
-  <button class="tab on" data-p="vlog">VLOG 成片</button>
+  <button class="tab on" data-p="easy">新手模式</button>
+  <button class="tab" data-p="vlog">VLOG 成片</button>
   <button class="tab" data-p="mix">文案成片</button>
   <button class="tab" data-p="tools">剪辑工具</button>
   <button class="tab" data-p="lib">成片库</button>
+</div>
+
+<!-- 新手模式 -->
+<div class="page on" id="easy">
+  <div class="grid">
+    <div>
+      <div class="card" style="border-color:var(--accent)">
+        <h2>一键出片 · 只要三步</h2>
+        <div class="hint">不用懂路径、不用选横竖屏、不用装模型。把视频丢进投料口，点一下就出片。</div>
+        <div class="note" style="margin-top:0;margin-bottom:20px;font-size:13px">
+          <b>第 1 步</b>　点下面按钮，打开「投料口」文件夹<br>
+          <b>第 2 步</b>　把要剪的视频复制进去（可以放好几段）<br>
+          <b>第 3 步</b>　回来点「一键出片」，等它跑完，去成片库看成片
+        </div>
+        <div class="actions" style="margin-top:0">
+          <button class="ghost" onclick="openInbox()">① 打开投料口文件夹</button>
+          <button class="ghost" onclick="loadInbox()">② 刷新素材列表</button>
+        </div>
+        <label>投料口里的素材</label>
+        <div id="inboxList" class="clip-list"><span class="empty">还没读到素材，先放视频进去再点刷新</span></div>
+        <div class="actions">
+          <button id="goBtn" onclick="runOneClick()" style="font-size:15px;padding:14px 28px">③ 一键出片 ▶</button>
+        </div>
+        <div class="note">横屏素材自动出横屏片、竖屏素材自动出竖屏片。保留原声、自动配 BGM 和转场、统一音量。<br>用本机能力完成，视频不会上传到任何地方。跑完到「成片库」播放或下载。</div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <h2>出片进度</h2>
+        <div class="status"><span id="estat" class="badge">待命</span><span id="etask">还没开始</span></div>
+        <div class="logbox" id="elog">点「一键出片」后，这里会实时显示进度。<br>出问题也会在这里用大白话告诉你差在哪。</div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- VLOG -->
@@ -324,7 +359,7 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); $(t.dataset.p).classList.add('on');
 });
-const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',qc_look:'tlog',shots:'tlog',publish:'vlog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
+const logIds={oneclick:'elog',vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',qc_look:'tlog',shots:'tlog',publish:'vlog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
 const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',shots:'tstat',publish:'vstat'};
 let curKind='vlog_v';
 const VOICES=[
@@ -355,6 +390,27 @@ async function run(kind,params){
   const d=await r.json();
   if(!d.ok){alert(d.msg||'启动失败');return;}
   $(''+logIds[kind]).textContent='启动中…';
+}
+// ---- 新手模式 ----
+async function openInbox(){
+  await fetch('/api/openfolder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder:'投料口'})});
+}
+async function loadInbox(){
+  const d=await (await fetch('/api/inbox')).json();
+  const box=$('inboxList');
+  if(d.count===0){box.innerHTML='<span class="empty">投料口还是空的。点上面「打开投料口文件夹」，把视频复制进去。</span>';return;}
+  box.innerHTML=d.files.map(f=>`<span class="chip">${f.name} · ${f.mb}MB</span>`).join('')+
+    `<div class="note" style="width:100%">共 ${d.count} 段素材</div>`;
+}
+async function runOneClick(){
+  const d=await (await fetch('/api/inbox')).json();
+  if(d.count===0){alert('投料口还没视频。先点「打开投料口文件夹」把视频放进去。');return;}
+  curKind='oneclick';
+  $('estat').textContent='启动中'; $('estat').className='badge run';
+  $('etask').textContent='正在准备…';
+  const r=await (await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({kind:'oneclick'})})).json();
+  if(!r.ok){alert(r.msg||'启动失败');$('estat').textContent='待命';$('estat').className='badge';}
 }
 function runVlog(){
   const b=(x)=>x.checked?'true':'false';
@@ -393,6 +449,17 @@ async function poll(){
     const box=$(logIds[s.task||curKind]||'vlog');
     if(s.task){
       box.textContent=s.logs.join('\n');
+      // 新手模式：单独更新自己的状态条
+      if(s.task==='新手一键出片'){
+        $('elog').textContent=s.logs.join('\n'); $('elog').scrollTop=$('elog').scrollHeight;
+        if(s.running){$('estat').textContent='出片中';$('estat').className='badge run';$('etask').textContent='正在剪辑，请稍候…';}
+        else{
+          const ok=s.result==='ok';
+          $('estat').textContent=ok?'出片完成':'失败';$('estat').className='badge '+(ok?'done':'fail');
+          $('etask').textContent=ok?('已存入成片库 · '+(s.archive||'')):('出错：'+(s.error_msg||'看左边日志'));
+          if(ok){loadOutputs();}
+        }
+      }
       box.scrollTop=box.scrollHeight;
       if(s.running){setStat(s.task,'运行中','run');}
       else{
@@ -541,7 +608,7 @@ async function saveSettings(){
   await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:collectSettings()})});
   alert('音色/字幕设置已保存到 settings.json');
 }
-loadClips(); loadOutputs(); loadScript(); loadSettings(); loadGolden(); loadEdls();
+loadInbox(); loadClips(); loadOutputs(); loadScript(); loadSettings(); loadGolden(); loadEdls();
 </script>
 </body>
 </html>

@@ -1,0 +1,86 @@
+# -*- coding: utf-8 -*-
+"""新手模式·一键出片：素材丢进固定投料口，自动检测方向做成片。
+
+不需要大模型、不联网、不用填路径、不用选横竖屏、不用碰滑块。
+客户只要做一件事：把视频文件放进「投料口」文件夹。
+
+用法: python one_click.py [投料口文件夹]
+默认投料口: 投料口/
+输出: vlog/vlog_final.mp4（工作台现有归档链路会把它存进成片库）
+"""
+import sys
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+PY = ROOT / ".venv/Scripts/python.exe"
+INBOX = ROOT / "投料口"
+VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".flv", ".webm", ".m4v"}
+
+
+def list_inbox(folder):
+    """列出投料口里的视频（含子文件夹，按修改时间排）。"""
+    folder = Path(folder)
+    if not folder.is_dir():
+        return []
+    items = [p for p in folder.rglob("*")
+             if p.is_file() and p.suffix.lower() in VIDEO_EXT and p.stat().st_size > 100000]
+    items.sort(key=lambda p: p.stat().st_mtime)
+    return items
+
+
+def detect_orientation(media):
+    """看第一段素材方向：宽>高=横屏，否则竖屏。返回 'horizontal'/'vertical'。"""
+    try:
+        import env_boot  # noqa
+        from moviepy.editor import VideoFileClip
+        v = VideoFileClip(str(media[0]))
+        vw, vh = v.size
+        v.close()
+        return "horizontal" if vw > vh else "vertical"
+    except Exception:
+        return "vertical"
+
+
+def main():
+    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else INBOX
+    inbox = list_inbox(folder)
+    if not inbox:
+        print(f"[X] 投料口里没有视频：{folder}")
+        print("    把要剪的视频文件（mp4/mov/avi 等）复制进去，再点一次出片。")
+        return 1
+    print(f"[1/3] 找到 {len(inbox)} 段素材：", flush=True)
+    for p in inbox:
+        print(f"   - {p.name} ({p.stat().st_size/1024/1024:.1f}MB)", flush=True)
+
+    orient = detect_orientation(inbox)
+    label = "横屏 16:9" if orient == "horizontal" else "竖屏 9:16"
+    print(f"[2/3] 自动识别为{label}（方向随第一段素材）", flush=True)
+
+    # vlog_make 接受一个文件夹；投料口可能有子文件夹，用它的目录本身
+    print(f"[3/3] 开始剪辑（保留原声 + BGM + 转场 + 响度统一）...", flush=True)
+    cmd = [str(PY), str(ROOT / "vlog_make.py"), str(folder),
+           "vlog_final.mp4", orient]
+    print("$ " + " ".join(str(x) for x in cmd), flush=True)
+    try:
+        r = subprocess.run(cmd, cwd=str(ROOT), timeout=3600)
+    except Exception as e:
+        print(f"[X] 剪辑失败: {e}", flush=True)
+        return 1
+    # 横屏产物叫 vlog_final_horizontal.mp4，归一到 vlog_final.mp4，
+    # 让工作台现有归档链路只认一个文件（新手模式不区分横竖命名）。
+    import shutil
+    final = ROOT / "vlog" / "vlog_final.mp4"
+    horiz = ROOT / "vlog" / "vlog_final_horizontal.mp4"
+    if orient == "horizontal" and horiz.exists() and horiz.stat().st_size > 100000:
+        shutil.copy2(str(horiz), str(final))
+        print(f"[OK] {final.name}", flush=True)
+    if final.exists() and final.stat().st_size > 100000:
+        print(f"[OK] {final.name}", flush=True)
+        return 0
+    print("[X] 没找到成片，剪辑可能失败", flush=True)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -64,6 +64,7 @@ def run_task(cmd, task_name, extra_env=None):
     _src_before = {}
     for _n, _rel in (("VLOG 竖屏成片", "vlog/vlog_final.mp4"),
                      ("VLOG 横屏成片", "vlog/vlog_final_horizontal.mp4"),
+                     ("新手一键出片", "vlog/vlog_final.mp4"),
                      ("文案成片", "mixcut/script_final.mp4")):
         _p = ROOT / _rel
         _src_before[_n] = _p.stat().st_mtime if _p.exists() else None
@@ -109,6 +110,7 @@ def run_task(cmd, task_name, extra_env=None):
         archive_map = {
             "VLOG 竖屏成片": "vlog/vlog_final.mp4",
             "VLOG 横屏成片": "vlog/vlog_final_horizontal.mp4",
+            "新手一键出片": "vlog/vlog_final.mp4",
             "文案成片": "mixcut/script_final.mp4",
         }
         src = archive_map.get(task_name)
@@ -134,7 +136,7 @@ def run_task(cmd, task_name, extra_env=None):
             proj = ROOT / "projects"
             proj.mkdir(exist_ok=True)
             ts = time.strftime("%Y%m%d_%H%M%S")
-            prefix = "VLOG竖" if "竖屏" in task_name else ("VLOG横" if "横屏" in task_name else "文案")
+            prefix = "新手成片" if "新手" in task_name else ("VLOG竖" if "竖屏" in task_name else ("VLOG横" if "横屏" in task_name else "文案"))
             dst = proj / f"{ts}_{prefix}.mp4"
             # 同秒重跑不覆盖：存在则追加 _2/_3（帖子：文件名带时间戳+序号，重跑不覆盖正常输出）
             seq = 2
@@ -363,6 +365,14 @@ class Handler(BaseHTTPRequestHandler):
             q = parse_qs(u.query)
             folder = q.get("folder", ["vlog/clips"])[0]
             self._json(list_videos(folder))
+        elif path == "/api/inbox":
+            # 新手模式：列投料口素材 + 数量
+            import one_click
+            items = one_click.list_inbox(ROOT / "投料口")
+            self._json({"folder": str(ROOT / "投料口"),
+                        "count": len(items),
+                        "files": [{"name": p.name, "mb": round(p.stat().st_size / 1024 / 1024, 1)}
+                                  for p in items]})
         elif path == "/api/outputs":
             self._json(list_outputs())
         elif path == "/api/golden":
@@ -465,6 +475,7 @@ class Handler(BaseHTTPRequestHandler):
                             "--h=" + str(data.get("h", 0.62))],
                 "vision": [str(PY), "vision_index.py",
                            data.get("folder", "vlog/clips"), "--rebuild"],
+                "oneclick": [str(PY), "one_click.py", str(ROOT / "投料口")],
             }
             if kind not in cmds:
                 self._json({"ok": False, "msg": "未知任务"}, 400)
@@ -486,6 +497,7 @@ class Handler(BaseHTTPRequestHandler):
                 "filler": "去填充词/重复镜头", "qc": "技术体检QC", "qc_look": "观感体检QC", "shots": "镜头摘要集锦",
                 "publish": "发布素材包", "vlog_sub": "VLOG分段字幕",
                 "placard": "聚合码牌叠加", "vision": "画面识别建索引",
+                "oneclick": "新手一键出片",
             }
             # UI 传来的参数 -> 环境变量（vlog）
             params = data.get("params", {}) or {}
