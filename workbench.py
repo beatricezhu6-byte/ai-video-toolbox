@@ -452,6 +452,8 @@ class Handler(BaseHTTPRequestHandler):
                 "filler": [str(PY), "filler_words.py", data.get("srt", ""), data.get("md", "")],
                 "qc": [str(PY), "qc_check.py", data.get("video", ""),
                        "--sheet", str(ROOT / "vlog/_tmp/接触表.png")],
+                "qc_look": [str(PY), "qc_look.py", data.get("video", ""),
+                            "--json", str(ROOT / "vlog/_tmp/观感报告.json")],
                 "shots": [str(PY), "video_shots.py", data.get("video", ""),
                           "--block", str((_p.get("block") or 20)), "--topk", str(_p.get("k") or 3)],
                 "publish": [str(PY), "publish_pack.py", data.get("video", "")],
@@ -467,7 +469,7 @@ class Handler(BaseHTTPRequestHandler):
             if kind not in cmds:
                 self._json({"ok": False, "msg": "未知任务"}, 400)
                 return
-            if kind in ("silence", "autocut", "qc", "shots", "publish", "vlog_sub", "placard") and not data.get("video"):
+            if kind in ("silence", "autocut", "qc", "qc_look", "shots", "publish", "vlog_sub", "placard") and not data.get("video"):
                 self._json({"ok": False, "msg": "请先填视频路径"}, 400)
                 return
             if kind == "filler" and (not data.get("srt") or not data.get("md")):
@@ -481,7 +483,7 @@ class Handler(BaseHTTPRequestHandler):
                 "mix": "文案成片", "silence": "去静音", "autocut": "字幕剪辑",
                 "writer": "本地AI写文案", "auto_vlog": "一条龙·AI文案竖屏成片",
                 "edl_make": "生成决策表", "edl_render_v": "VLOG 竖屏成片", "edl_render_h": "VLOG 横屏成片",
-                "filler": "去填充词/重复镜头", "qc": "出片体检QC", "shots": "镜头摘要集锦",
+                "filler": "去填充词/重复镜头", "qc": "技术体检QC", "qc_look": "观感体检QC", "shots": "镜头摘要集锦",
                 "publish": "发布素材包", "vlog_sub": "VLOG分段字幕",
                 "placard": "聚合码牌叠加", "vision": "画面识别建索引",
             }
