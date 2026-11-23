@@ -21,6 +21,15 @@ DEFAULT = {
                   "zh-CN-XiaoyiNeural", "zh-CN-YunjianNeural"],
     },
     "subtitle": {"scene": "通用", "style": "bold-center", "template": "经典大字"},
+    "brand": {
+        "enabled": False,
+        "name": "",
+        "color": "#C9A27A",
+        "color2": "#000000",
+        "logo": "",
+        "logo_pos": "topright",
+        "logo_size": 0.16,
+    },
     "filler": {"remove_filler": True, "remove_retake": True},
     "qc": {"contact_sheet": True, "black_frame": True, "loudness": True, "cut_word": True},
 }

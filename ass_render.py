@@ -291,8 +291,9 @@ def split_into_cues(aligned, cap, max_lines=2, kw_idx=None):
     return cues
 
 
-def render_line(items, kw_idxs, style, base, hl, kw_color, bold):
-    """渲染一行字幕，返回 ASS 文本片段。kw_idxs 为本行要高亮的关键词下标集合（整个词的每个字）。"""
+def render_line(items, kw_idxs, style, base, hl, kw_color, bold, box_kw=None):
+    """渲染一行字幕，返回 ASS 文本片段。kw_idxs 为本行要高亮的关键词下标集合（整个词的每个字）。
+    box_kw 给了就替换 box 玩法的关键词色（品牌配色用）。"""
     # 内联 \b 必须显式 1/0，不能用 -1（内联 \b-1 是切换语义，会残留到下一条 Dialogue）
     bold_inline = 1 if bold else 0
     out = []
@@ -322,7 +323,7 @@ def render_line(items, kw_idxs, style, base, hl, kw_color, bold):
                 out.append("{\\kf" + str(dur) + "}" + safe)
         elif style == "box":
             if is_kw:
-                out.append("{\\c" + cfg.BOX_KW_FG + "\\b1}" + safe +
+                out.append("{\\c" + (box_kw or cfg.BOX_KW_FG) + "\\b1}" + safe +
                            "{\\c" + cfg.BOX_FG + "\\b0}")
             else:
                 out.append(safe)
@@ -331,10 +332,38 @@ def render_line(items, kw_idxs, style, base, hl, kw_color, bold):
     return "".join(out)
 
 
+def hex_to_ass(color, default=None):
+    """#RRGGBB -> ASS &HAABBGGRR（BGR 顺序）。无效返回 default。"""
+    if not color:
+        return default
+    m = re.fullmatch(r"#?([0-9a-fA-F]{6})", str(color).strip())
+    if not m:
+        return default
+    h = m.group(1)
+    r, g, b = h[0:2], h[2:4], h[4:6]
+    return "&H00" + b + g + r
+
+
+def _brand_colors():
+    """读品牌配色。返回 (kw_color, hl_color) 或 (None, None)。
+    只有 settings.json 里 brand.enabled=true 才生效，默认不改变任何现有片子。"""
+    try:
+        import config_store
+        b = config_store.load().get("brand", {})
+        if not b.get("enabled"):
+            return None, None
+        kw = hex_to_ass(b.get("color"), None)       # 主色 -> 关键词色
+        hl = hex_to_ass(b.get("color2"), None)      # 辅助色 -> 逐字高亮
+        return kw, hl
+    except Exception:
+        return None, None
+
+
 def build_ass(words, line_start, video_w=1280, video_h=720,
               scene=None, kw_idx=None, plain=None, style=None, template=None):
     """生成 ASS 字幕：成品模板 / 4 种风格 + 场景配色 + 安全区 + 断行规则。
-    template 给了就用模板的完整配置（覆盖 scene/style/关键词色）。"""
+    template 给了就用模板的完整配置（覆盖 scene/style/关键词色）。
+    品牌配色启用时覆盖关键词色和高亮色（客户 logo 主色）。"""
     kw_color = cfg.KEYWORD_COLOR
     if template and template in cfg.TEMPLATES:
         t = cfg.get_template(template)
@@ -347,6 +376,16 @@ def build_ass(words, line_start, video_w=1280, video_h=720,
     if style not in cfg.STYLES:
         style = cfg.DEFAULT_STYLE
     kw_idx = kw_idx or set()
+
+    # 客户品牌配色覆盖（默认关闭，开了才生效）
+    b_kw, b_hl = _brand_colors()
+    if b_kw:
+        kw_color = b_kw
+        sc = dict(sc)
+        if b_hl:
+            sc["hl_color"] = b_hl
+    # box 玩法关键词色用品牌色；没开品牌色就传 None（沿用原红字）
+    box_kw_color = b_kw
 
     font = sc["font"]; base = sc["base_color"]; hl = sc["hl_color"]
     outline = sc["outline"]; shadow = sc["shadow"]; bold = sc.get("bold", -1)
@@ -440,7 +479,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for ln in lines:
             found = {it[3] for it in ln if it[3] in kw_idx}
             rendered_lines.append(render_line(ln, found,
-                                              style, base, hl, kw_color, bold))
+                                              style, base, hl, kw_color, bold,
+                                              box_kw=box_kw_color))
         kara = "\\N".join(rendered_lines)
         out.append(f"Dialogue: 0,{time_to_ass(line_start+cstart)},{time_to_ass(line_start+cend)}"
                    f",Default,,0,0,0,,{{\\fs{fs}\\fad(120,120){pop}}}{kara}")

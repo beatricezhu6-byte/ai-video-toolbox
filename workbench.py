@@ -38,8 +38,9 @@ def log(line):
             state["logs"] = state["logs"][-500:]
 
 
-def run_task(cmd, task_name, extra_env=None):
-    """后台跑一个子进程，实时把 stdout/stderr 收到日志。"""
+def run_task(cmd, task_name, extra_env=None, context=None):
+    """后台跑一个子进程，实时把 stdout/stderr 收到日志。
+    context: 归档成功后写进项目记录（folder/topic/params）。"""
     with state_lock:
         if state["running"]:
             log("[X] 有任务正在运行，请等它结束")
@@ -148,6 +149,15 @@ def run_task(cmd, task_name, extra_env=None):
                 with state_lock:
                     state["archive"] = dst.name
                 log(f"[归档] {dst.name}")
+                # 项目沉淀：记下这条片当初的输入，方便回溯复用
+                try:
+                    import project_log
+                    ctx = context or {}
+                    project_log.append(dst.name, task_name,
+                                       folder=ctx.get("folder"), topic=ctx.get("topic"),
+                                       params=ctx.get("params"))
+                except Exception:
+                    pass
                 # 无字幕版一起归档（同切点）
                 nosub = f.with_name(f.stem + "_无字幕.mp4")
                 if nosub.is_file():
@@ -178,6 +188,7 @@ def run_task(cmd, task_name, extra_env=None):
         with state_lock:
             state["result"] = "ok" if ok else "fail"
             state["last"] = {"cmd": cmd, "name": task_name, "env": extra_env,
+                             "context": context,
                              "error_class": err_cls, "error_msg": err_msg, "ok": ok}
         log(f"[完成] {'成功' if ok else '失败'}")
     except Exception as e:
@@ -375,6 +386,11 @@ class Handler(BaseHTTPRequestHandler):
                                   for p in items]})
         elif path == "/api/outputs":
             self._json(list_outputs())
+        elif path == "/api/history":
+            import project_log
+            q = parse_qs(u.query)
+            name = q.get("name", [None])[0]
+            self._json(project_log.for_archive(name) if name else project_log.read_all())
         elif path == "/api/golden":
             self._json(golden_status())
         elif path == "/api/edl":
@@ -527,8 +543,11 @@ class Handler(BaseHTTPRequestHandler):
                 if params.get("style"):
                     cfg.setdefault("subtitle", {})["style"] = str(params["style"])
                 config_store.save(cfg)
+            context = {"folder": data.get("folder") or _p.get("folder"),
+                       "topic": data.get("topic") or _p.get("topic"),
+                       "params": _p or None}
             threading.Thread(target=run_task,
-                             args=(cmds[kind], names[kind], extra_env), daemon=True).start()
+                             args=(cmds[kind], names[kind], extra_env, context), daemon=True).start()
             self._json({"ok": True})
         elif path == "/api/retry":
             last = state["last"]
@@ -540,7 +559,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "msg": "有任务正在运行"}, 400)
                 return
             threading.Thread(target=run_task,
-                             args=(last["cmd"], last["name"], last.get("env")),
+                             args=(last["cmd"], last["name"], last.get("env"),
+                                   last.get("context")),
                              daemon=True).start()
             self._json({"ok": True})
         elif path == "/api/golden/set":

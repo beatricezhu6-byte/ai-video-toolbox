@@ -22,7 +22,7 @@
       "zh-CN-YunjianNeural"
     ],
     "engine": "melo",
-    "melo_speed": 1.10,
+    "melo_speed": 1.1,
     "melo_sdp_ratio": 0.9,
     "melo_noise_scale": 0.9,
     "melo_noise_scale_w": 1.1
@@ -31,6 +31,15 @@
     "scene": "通用",
     "style": "bold-center",
     "template": "经典大字"
+  },
+  "brand": {
+    "enabled": false,
+    "name": "",
+    "color": "#C9A27A",
+    "color2": "#00FF00",
+    "logo": "",
+    "logo_pos": "topright",
+    "logo_size": 0.16
   },
   "filler": {
     "remove_filler": true,

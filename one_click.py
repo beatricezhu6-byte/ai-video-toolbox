@@ -77,6 +77,16 @@ def main():
         print(f"[OK] {final.name}", flush=True)
     if final.exists() and final.stat().st_size > 100000:
         print(f"[OK] {final.name}", flush=True)
+        # 品牌 logo：客户在「品牌设置」里设了就自动叠加（原地覆盖）
+        import brand_logo
+        b = brand_logo.brand_cfg()
+        if b.get("enabled") and b.get("logo"):
+            print("[品牌] 叠加客户 logo...", flush=True)
+            try:
+                brand_logo.run(str(final))
+                print("[品牌] logo 已叠加", flush=True)
+            except Exception as e:
+                print(f"[品牌] logo 叠加失败（成片不受影响）: {e}", flush=True)
         return 0
     print("[X] 没找到成片，剪辑可能失败", flush=True)
     return 1

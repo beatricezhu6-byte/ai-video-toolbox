@@ -259,6 +259,25 @@ summary::-webkit-details-marker{color:var(--accent)}
 <div class="page" id="tools">
   <div class="grid">
     <div>
+      <div class="card" style="border-color:var(--accent)">
+        <h2>品牌设置（客户自己的logo和配色）</h2>
+        <div class="hint">填一次，以后所有文案成片的关键词/高亮都用客户品牌色，右上角自动加 logo。不启用则完全不影响现有片子。</div>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="brandEnabled" style="width:auto"> 启用品牌化</label>
+        <div class="row" style="margin-top:8px">
+          <div><label>品牌名</label><input type="text" id="brandName" placeholder="比如：智灵泉"></div>
+          <div><label>品牌主色（关键词色）</label><input type="text" id="brandColor" placeholder="#C9A27A"></div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <div><label>辅助色（逐字高亮）</label><input type="text" id="brandColor2" placeholder="#00FF00"></div>
+          <div><label>Logo 文件（png，留空不加）</label><input type="text" id="brandLogo" placeholder="品牌/logo.png"></div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <div><label>Logo 位置</label><select id="brandPos"><option value="topright">右上角</option><option value="topleft">左上角</option><option value="bottomright">右下角</option><option value="bottomleft">左下角</option></select></div>
+          <div><label>Logo 大小（占画面宽 %）</label><input type="text" id="brandSize" placeholder="16"></div>
+        </div>
+        <div class="actions"><button class="ghost" onclick="saveBrand()">保存品牌设置</button><button class="ghost" onclick="openBrandFolder()">打开品牌文件夹</button></div>
+        <div id="brandHint" class="note"></div>
+      </div>
       <div class="card">
         <h2>去静音</h2>
         <div class="hint">删掉视频里的静音片段，文件在原地生成 _ALTERED 后缀</div>
@@ -329,6 +348,7 @@ summary::-webkit-details-marker{color:var(--accent)}
     <h2>成片预览</h2>
     <div id="player" class="player" style="display:none"><video id="pv" controls></video></div>
     <div id="outputs" class="outputs"></div>
+    <div id="historyPanel" class="note" style="display:none"></div>
     <div class="actions">
       <button class="ghost" onclick="loadOutputs()">刷新列表</button>
       <button class="ghost" onclick="openFolder()">打开成片文件夹</button>
@@ -512,11 +532,28 @@ async function loadOutputs(){
       <div class="meta"><div class="nm">${o.name}</div><div class="inf">${o.size}MB · ${o.time}</div>
       <div class="ops">
         <button class="mini" onclick="play('${o.url}')">播放</button>
-        ${o.folder==='projects'?`<button class="mini" onclick="setGolden('${o.name.replace(/'/g,"\\'")}')">设为样本</button><button class="mini" onclick="goldenCheck('${o.name.replace(/'/g,"\\'")}')">对比</button><button class="mini" onclick="renameOut('${o.name.replace(/'/g,"\\'")}')">改名</button><button class="mini danger" onclick="delOut('${o.name.replace(/'/g,"\\'")}')">删除</button>`:''}
+        ${o.folder==='projects'?`<button class="mini" onclick="showHistory('${o.name.replace(/'/g,"\\'")}')">看记录</button><button class="mini" onclick="setGolden('${o.name.replace(/'/g,"\\'")}')">设为样本</button><button class="mini" onclick="goldenCheck('${o.name.replace(/'/g,"\\'")}')">对比</button><button class="mini" onclick="renameOut('${o.name.replace(/'/g,"\\'")}')">改名</button><button class="mini danger" onclick="delOut('${o.name.replace(/'/g,"\\'")}')">删除</button>`:''}
       </div></div>
     </div>`).join(''):'<div class="empty">还没有成片，先去生成一个</div>';
 }
 function play(url){$('pv').src=url;$('player').style.display='block';$('player').scrollIntoView({behavior:'smooth'});}
+async function showHistory(name){
+  const list=await (await fetch('/api/history?name='+encodeURIComponent(name))).json();
+  const p=$('historyPanel'); p.style.display='block';
+  if(!list.length){p.innerHTML='<b>「'+name+'」</b>：没有记录（这条片是改记录功能之前生成的）';return;}
+  const r=list[0];
+  const lines=[`<b>「${name}」的出片记录</b>`,
+    `出片时间：${r.time}`,
+    `任务类型：${r.task||'—'}`,
+    `主题：${r.topic||'—'}`,
+    `素材文件夹：${r.folder||'—'}`];
+  const br=r.brand||{};
+  if(br.enabled)lines.push(`品牌：${br.name||'未命名'} · 主色 ${br.color||'—'} · logo ${br.logo||'无'}`);
+  const pr=r.params||{};
+  if(Object.keys(pr).length)lines.push(`参数：${JSON.stringify(pr)}`);
+  p.innerHTML=lines.join('<br>');
+  p.scrollIntoView({behavior:'smooth'});
+}
 async function renameOut(name){
   const nn=prompt('新名字（不用带.mp4）:',name.replace('.mp4',''));
   if(!nn)return;
@@ -583,6 +620,7 @@ async function loadSettings(){
   // 滑块联动
   if($('vrate'))$('vrate').oninput=()=>{const n=+$('vrate').value;$('rv').textContent=(n>=0?'+':'')+n+'%';};
   if($('vpitch'))$('vpitch').oninput=()=>{const n=+$('vpitch').value;$('pv').textContent=(n>=0?'+':'')+n+'Hz';};
+  loadBrand();
 }
 function collectSettings(){
   SETTINGS.vlog=SETTINGS.vlog||{}; SETTINGS.voice=SETTINGS.voice||{}; SETTINGS.subtitle=SETTINGS.subtitle||{};
@@ -607,6 +645,36 @@ function collectSettings(){
 async function saveSettings(){
   await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:collectSettings()})});
   alert('音色/字幕设置已保存到 settings.json');
+}
+// ===== 品牌设置（客户 logo + 配色）=====
+function loadBrand(){
+  const b=(SETTINGS.brand)||{};
+  if($('brandEnabled'))$('brandEnabled').checked=!!b.enabled;
+  if($('brandName'))$('brandName').value=b.name||'';
+  if($('brandColor'))$('brandColor').value=b.color||'#C9A27A';
+  if($('brandColor2'))$('brandColor2').value=b.color2||'#00FF00';
+  if($('brandLogo'))$('brandLogo').value=b.logo||'';
+  if($('brandPos'))$('brandPos').value=b.logo_pos||'topright';
+  if($('brandSize'))$('brandSize').value=b.logo_size?Math.round(b.logo_size*100):16;
+}
+async function saveBrand(){
+  const brand={
+    enabled:$('brandEnabled').checked,
+    name:$('brandName').value.trim(),
+    color:$('brandColor').value.trim()||'#C9A27A',
+    color2:$('brandColor2').value.trim()||'#00FF00',
+    logo:$('brandLogo').value.trim(),
+    logo_pos:$('brandPos').value,
+    logo_size:(+$('brandSize').value||16)/100,
+  };
+  // 只提交 brand 段，后端合并保存，不动其它配置
+  const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:{brand}})});
+  const d=await r.json();
+  $('brandHint').textContent=d.ok?('已保存。'+(brand.enabled?'品牌化已启用，下次出片生效。':'品牌化未启用。')):('保存失败：'+(d.msg||''));
+  SETTINGS.brand=brand;
+}
+async function openBrandFolder(){
+  await fetch('/api/openfolder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder:'品牌'})});
 }
 loadInbox(); loadClips(); loadOutputs(); loadScript(); loadSettings(); loadGolden(); loadEdls();
 </script>
