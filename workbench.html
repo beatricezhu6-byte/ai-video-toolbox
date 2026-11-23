@@ -272,6 +272,12 @@ summary::-webkit-details-marker{color:var(--accent)}
         </div>
         <div class="actions"><button class="ghost" onclick="run('placard')">叠加码牌</button></div>
       </div>
+      <div class="card">
+        <h2>画面识别建索引</h2>
+        <div class="hint">用本地 CLIP 模型逐段抽帧识别素材画面内容，生成视觉索引：给每段打画面标签，并自动找出画面实质重复的素材（同一段片换个文件名也能揪出来）。首次需下载模型约 1 分钟，之后全离线。语义化命名的素材仍优先按文件名匹配，画面识别用于补充标签和去重。</div>
+        <label>素材文件夹</label><input type="text" id="visfolder" value="vlog/clips/抖音支付精准" placeholder="vlog\clips\素材夹">
+        <div class="actions"><button class="ghost" onclick="run('vision')">识别并建索引</button></div>
+      </div>
     </div>
     <div class="card">
       <h2>运行日志</h2>
@@ -318,7 +324,7 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); $(t.dataset.p).classList.add('on');
 });
-const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',shots:'tlog',publish:'vlog',vlog_sub:'tlog',placard:'tlog'};
+const logIds={vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',shots:'tlog',publish:'vlog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
 const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',shots:'tstat',publish:'vstat'};
 let curKind='vlog_v';
 const VOICES=[
@@ -343,6 +349,7 @@ async function run(kind,params){
   if(kind==='shots'){body.video=$('shotvideo').value.trim();body.params={block:$('shotblock').value,k:$('shotk').value};}
   if(kind==='publish'){body.video=$('pubvideo').value.trim();}
   if(kind==='placard'){body.video=$('plvideo').value.trim();body.x=+$('plx').value/100;body.y=+$('ply').value/100;body.h=+$('plh').value/100;}
+  if(kind==='vision'){body.folder=$('visfolder').value.trim()||'vlog/clips';}
   if(params) body.params=params;
   const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();

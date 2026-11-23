@@ -461,6 +461,8 @@ class Handler(BaseHTTPRequestHandler):
                             "--x=" + str(data.get("x", 0.58)),
                             "--y=" + str(data.get("y", 0.24)),
                             "--h=" + str(data.get("h", 0.62))],
+                "vision": [str(PY), "vision_index.py",
+                           data.get("folder", "vlog/clips"), "--rebuild"],
             }
             if kind not in cmds:
                 self._json({"ok": False, "msg": "未知任务"}, 400)
@@ -481,7 +483,7 @@ class Handler(BaseHTTPRequestHandler):
                 "edl_make": "生成决策表", "edl_render_v": "VLOG 竖屏成片", "edl_render_h": "VLOG 横屏成片",
                 "filler": "去填充词/重复镜头", "qc": "出片体检QC", "shots": "镜头摘要集锦",
                 "publish": "发布素材包", "vlog_sub": "VLOG分段字幕",
-                "placard": "聚合码牌叠加",
+                "placard": "聚合码牌叠加", "vision": "画面识别建索引",
             }
             # UI 传来的参数 -> 环境变量（vlog）
             params = data.get("params", {}) or {}
