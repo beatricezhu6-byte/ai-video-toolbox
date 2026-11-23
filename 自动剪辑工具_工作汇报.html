@@ -95,8 +95,8 @@
     </div>
 
     <section class="kpis" aria-label="关键成果">
-      <div class="kpi"><b>30 个</b><span>核心 Python 模块</span></div>
-      <div class="kpi"><b>14 轮</b><span>实测—修 bug—再测迭代</span></div>
+      <div class="kpi"><b>34 个</b><span>核心 Python 模块</span></div>
+      <div class="kpi"><b>22 轮</b><span>实测—修 bug—再测迭代</span></div>
       <div class="kpi"><b>6 套</b><span>成品字幕模板</span></div>
       <div class="kpi"><b>0 个</b><span>外部付费 API 依赖</span></div>
     </section>
@@ -110,6 +110,9 @@
         <article class="opening-card"><div class="opening-top"><span class="opening-no">04</span><h3>本地配音</h3><span class="tag">已接入</span></div><p><strong>MeloTTS 本地中文音色，CPU 实时、可商用。</strong>edge-tts 多音色保留作备选，另附真人声音克隆环境脚本；配响度归一，消除段间忽大忽小。</p></article>
         <article class="opening-card"><div class="opening-top"><span class="opening-no">05</span><h3>出片体检 QC</h3><span class="tag">门禁</span></div><p><strong>结构 / 响度 / 黑场 / 字幕逐项核对，加 12 宫格接触表一眼看全片。</strong>不靠"能播放"交差，偏离目标就报出来。</p></article>
         <article class="opening-card"><div class="opening-top"><span class="opening-no">06</span><h3>发布素材包</h3><span class="tag">已实现</span></div><p><strong>一条成片一次出 9:16 / 16:9 / 1:1 三种规格。</strong>横转竖用模糊铺底不裁画面，附封面和标题简介话题文案。</p></article>
+        <article class="opening-card"><div class="opening-top"><span class="opening-no">07</span><h3>素材+文案自动出片</h3><span class="tag">本阶段新增</span></div><p><strong>客户只给素材和文案，不写任何标记，工具自动配画面、标关键词、去重、控节奏。</strong>出片后自检字幕和画面是否对得上；显式写的 #画面= / 【】 仍然优先，自动的只做兜底。</p></article>
+        <article class="opening-card"><div class="opening-top"><span class="opening-no">08</span><h3>零门槛新手模式</h3><span class="tag">本阶段新增</span></div><p><strong>把视频放进投料口，点一键出片即可，不填路径、不选横竖屏、不下模型。</strong>横竖由素材自动判定，装好环境第一次就能用。</p></article>
+        <article class="opening-card"><div class="opening-top"><span class="opening-no">09</span><h3>客户品牌化</h3><span class="tag">本阶段新增</span></div><p><strong>客户自己的 logo + 品牌配色，填一次自动套到所有成片。</strong>每条成片的输入都留档可回溯；默认关闭，不启用则完全不影响现有片子。</p></article>
       </div>
     </section>
 
@@ -122,6 +125,7 @@
         <article class="work-card"><div class="work-top"><span class="work-no">04</span><h3>工作台与调度</h3><span class="tag">零第三方框架</span></div><p><strong>图形工作台用 Python 标准库 http.server 实现，不引入 Web 框架。</strong>前端单页与后端任务队列通过 HTTP 接口通信，后台跑任务、实时回传日志、成片自动归档。配置集中在 settings.json，局部修改按合并写入，避免整份覆盖。</p></article>
         <article class="work-card"><div class="work-top"><span class="work-no">05</span><h3>决策表与断点续跑</h3><span class="tag">可复现</span></div><p><strong>切点决策写成 EDL JSON，改切点不用重跑 AI；长流程支持断点续跑。</strong>素材和主题没变就跳过已完成步骤，既省时间也让每次产出可追溯、可复现。</p></article>
         <article class="work-card"><div class="work-top"><span class="work-no">06</span><h3>约束说明书 Agent.md</h3><span class="tag">质量护栏</span></div><p><strong>用一份"给 AI 的边界说明书"约束代码行为，而不是写操作流水账。</strong>把踩过的坑固化成规则，防止后续改动走回头路。</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px"><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">一、说话（交互约束）</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">二、节奏（决策约束）</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">三、内容要求</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">四、做事（工程约束）</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">五、严谨性（不许糊弄）</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">六、交付形态</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">七、对外与分享</div><div style="padding:6px 9px;border-radius:7px;background:#f0f6ff;color:#0d3672;font-size:12px;font-weight:800">八、环境约束</div></div></article>
+        <article class="work-card"><div class="work-top"><span class="work-no">07</span><h3>画面识别与自动对位</h3><span class="tag">本地 CLIP</span></div><p><strong>用本地 CLIP 抽帧识别画面内容，文件名命中优先、画面内容兜底，两层匹配不颠倒。</strong>互斥类别 + 多帧投票避免相似画面混淆，支持视觉去重、同素材错开取段，出片后还能自检字幕与画面对不对。模型下载一次后离线可用。</p></article>
       </div>
     </section>
 
@@ -170,6 +174,8 @@
         <article class="work-card"><div class="work-top"><span class="work-no">04</span><h3>配音忽大忽小</h3><span class="tag">已修</span></div><p><strong>分段 TTS 响度差近 2 倍，听着像突然被压低。</strong>每段合成后统一响度归一 + 轻压缩，段间差压到约 6%，峰值不削波。</p></article>
         <article class="work-card"><div class="work-top"><span class="work-no">05</span><h3>运镜头晕 / 横屏硬裁</h3><span class="tag">已修</span></div><p><strong>无稳定人脸的货架素材开人脸跟踪会乱晃；横屏素材硬裁成竖屏很别扭。</strong>改成按素材方向匹配输出，无主体素材关闭人脸跟踪，约束写进 Agent.md 最高优先级。</p></article>
         <article class="work-card"><div class="work-top"><span class="work-no">06</span><h3>画面与文案对不上</h3><span class="tag">已修</span></div><p><strong>素材原本是顺序轮播，字幕讲扫码付款画面却在放货架。</strong>新增文案里 #画面= 逐段指定素材，按语义一一对应，相邻画面不重复。</p></article>
+        <article class="work-card"><div class="work-top"><span class="work-no">07</span><h3>全局索引配错素材</h3><span class="tag">已修</span></div><p><strong>文案意图推断对了，却配到错误素材（码牌配成刷卡机）。</strong>根因是用了和当前素材文件夹不匹配的全局索引；改成每个文件夹建专属索引，文件名命中允许复用，配错类别比复用画面更糟。</p></article>
+        <article class="work-card"><div class="work-top"><span class="work-no">08</span><h3>配对自检误报</h3><span class="tag">已修</span></div><p><strong>画面对配检查用单帧 CLIP 判断，把正确配对误报成"配错"。</strong>改成 5 帧投票 + 文件名证据，中间态列"存疑"；故意配错能抓出、正确片不误报，双向验证才交付。</p></article>
       </div>
     </section>
 
@@ -179,15 +185,15 @@
         <div class="verify-card"><b>逐帧抽帧</b><p>每段素材抽首/中/尾三帧，确认整段稳定、没跑偏成健康码或无关画面。</p></div>
         <div class="verify-card"><b>接触表核对</b><p>成片按时间抽格拼成接触表，逐格看字幕和画面是否讲同一件事。</p></div>
         <div class="verify-card"><b>规格验收</b><p>时长、编码、分辨率、音视频流逐项核对，写进日志再归档。</p></div>
+        <div class="verify-card"><b>观感体检</b><p>本地算法查画面重复/节奏/运镜/曝光，基于真实成片定阈值，交付前打分定位问题。</p></div>
+        <div class="verify-card"><b>画面对配自检</b><p>逐句抽帧识别画面，比对字幕意图，输出 OK / 存疑 / 配错，防止图文不符。</p></div>
       </div>
     </section>
 
     <section class="plan">
       <div class="plan-label"><h2>下一步计划</h2></div>
       <ul class="plan-list">
-        <li><strong>扩展素材匹配能力：</strong>继续完善按字幕语义指定画面的机制，让不同行业、不同场景的素材都能自动对位，减少人工挑选。</li>
-        <li><strong>增强配音表现力：</strong>在现有本地音色基础上优化语速、停顿和情绪表达，提供更自然的成片配音。</li>
-        <li><strong>完善画质与镜头调度：</strong>增加转场与镜头切换策略，避免画面重复，提升成片观感。</li>
+        <li><strong>持续完善行业词库：</strong>扩大关键词自动标红的行业覆盖，让不同行业的文案都能自动挑出该强调的词，减少人工标注。</li>
         <li><strong>持续工程化：</strong>用真实使用驱动迭代，保持约束说明书、避坑笔记与代码同步，让工具越用越稳。</li>
       </ul>
     </section>
