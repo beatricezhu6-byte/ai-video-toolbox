@@ -117,6 +117,41 @@ def classify_span(cap, start, end, n_frames=5):
     return best_cat, avg_conf, cats
 
 
+def make_doubt_sheet(video, doubt, out_png):
+    """给每个存疑句抽一帧中段图，拼成带句号/时间的核对图。人扫一眼就知道该看哪。"""
+    if not doubt:
+        return None
+    import cv2
+    from PIL import Image, ImageDraw, ImageFont
+    cap = cv2.VideoCapture(str(video))
+    cell_w, cell_h, label_h = 360, 202, 34
+    cols = min(3, len(doubt))
+    rows = (len(doubt) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * cell_w, rows * (cell_h + label_h)), (245, 245, 245))
+    draw = ImageDraw.Draw(sheet)
+    try:
+        font = ImageFont.truetype(r"C:\Windows\Fonts\msyhbd.ttc", 16)
+    except Exception:
+        font = ImageFont.load_default()
+    for i, d in enumerate(doubt):
+        cap.set(cv2.CAP_PROP_POS_MSEC, d["time"] * 1000)
+        ok, frame = cap.read()
+        if not ok:
+            continue
+        img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        img.thumbnail((cell_w, cell_h))
+        x = (i % cols) * cell_w
+        y = (i // cols) * (cell_h + label_h)
+        sheet.paste(img, (x, y))
+        label = f"#{d['index']} {d['time']}s 想{d['want']} 画面{d['got']}"
+        draw.text((x + 6, y + cell_h + 6), label, fill=(20, 30, 50), font=font)
+    cap.release()
+    out_png = Path(out_png)
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(str(out_png))
+    return out_png
+
+
 def run(video, plan=None, json_out=None):
     p = find_plan(video, plan)
     if not p or not p.get("shots"):
@@ -132,6 +167,16 @@ def run(video, plan=None, json_out=None):
         want = intent_cat(sh.get("intent"), sh.get("clip"))
         mid = (sh["start"] + sh["end"]) / 2
         got, conf, votes = classify_span(cap, sh["start"], sh["end"])
+        # 存疑加密复核：5 帧摇摆的，用 15 帧重投一次，能压掉相似画面的误报
+        rechecked = False
+        if want is not None and got is not None and got != want:
+            got2, conf2, votes2 = classify_span(cap, sh["start"], sh["end"], n_frames=15)
+            if got2 is not None:
+                majority2 = votes2.count(got2) / len(votes2)
+                # 加密后过半 + 置信够 -> 采信新结果；仍摇摆才留存疑
+                if majority2 >= 0.65 and conf2 >= 0.26:
+                    got, conf, votes = got2, conf2, votes2
+                    rechecked = True
         majority = votes.count(got) / len(votes) if votes else 0
         # 判定优先级：
         # ① 素材文件名命中意图词 -> 直接 OK（文件名是最强证据，CLIP 单帧不稳会误报）
@@ -164,10 +209,14 @@ def run(video, plan=None, json_out=None):
         wtxt = CAT_CN[want] if want is not None else "-"
         print(f"{sh['index']:<5}{sh['start']:>5.1f}-{sh['end']:<7.1f}{wtxt:<12}"
               f"{sh.get('clip','')[:22]:<24}{verdict}")
+    doubt_img = None
     if doubt:
         print(f"\n[存疑] {len(doubt)} 句画面类别不明确（素材本身相似，不算错配）：")
         for d in doubt[:6]:
             print(f"  第{d['index']}句 {d['time']}s「{d['text'][:18]}」想要{d['want']}，画面在 {d['votes']} 间摇摆")
+        doubt_img = make_doubt_sheet(video, doubt, ROOT / "vlog/_tmp/存疑核对图.png")
+        if doubt_img:
+            print(f"[存疑核对图] {doubt_img} —— 打开扫一眼，对得上就忽略，对不上就该素材")
     cap.release()
     if bad:
         print(f"\n[结论] {len(bad)} 句画面配错：")
@@ -178,6 +227,7 @@ def run(video, plan=None, json_out=None):
     if json_out:
         Path(json_out).write_text(json.dumps({
             "video": str(video), "shots": len(shots), "bad": bad, "doubt": doubt,
+            "doubt_image": str(doubt_img) if doubt_img else None,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"[报告] {json_out}")
     return not bad

@@ -82,6 +82,8 @@ def run_task(cmd, task_name, extra_env=None, context=None):
             ("TTS失败", "配音失败，已尝试自动重试"),
             ("找不到素材", "素材文件夹里没有视频，请检查 vlog\\clips 或 mixcut\\clips"),
             ("没有可拼接", "没有成功处理的片段，请检查素材和文案"),
+            ("[拦截]", "文案定位体检没过——疑似写成招商稿了，请看日志改文案"),
+            ("文案定位体检没过", "文案定位体检没过——疑似写成招商稿了，请改文案再出片"),
             ("画面读取失败", "有个素材视频打不开，已跳过该段"),
             ("ffmpeg", "视频处理出错，请检查素材格式"),
         ]
@@ -409,6 +411,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._file(f, "image/png")
             else:
                 self.send_error(404)
+        elif path == "/api/tmpimg":
+            # 体检报告图（存疑核对图/接触表）：只读 vlog/_tmp 下的 png，防目录穿越
+            q = parse_qs(u.query)
+            name = q.get("name", [""])[0]
+            base = (ROOT / "vlog/_tmp").resolve()
+            f = (base / name).resolve()
+            if name.endswith(".png") and f.is_file() and f.parent == base:
+                self._file(f, "image/png")
+            else:
+                self.send_error(404)
         elif path == "/api/readscript":
             f = ROOT / "mixcut/script.txt"
             self._json({"ok": True, "content": f.read_text(encoding="utf-8") if f.exists() else ""})
@@ -488,6 +500,8 @@ class Handler(BaseHTTPRequestHandler):
                             "--json", str(ROOT / "vlog/_tmp/观感报告.json")],
                 "qc_pair": [str(PY), "qc_pairing.py", data.get("video", ""),
                             "--json", str(ROOT / "vlog/_tmp/画面对配报告.json")],
+                "qc_script": [str(PY), "qc_script.py", str(ROOT / "mixcut/script.txt"),
+                              "--json", str(ROOT / "vlog/_tmp/文案体检报告.json")],
                 "shots": [str(PY), "video_shots.py", data.get("video", ""),
                           "--block", str((_p.get("block") or 20)), "--topk", str(_p.get("k") or 3)],
                 "publish": [str(PY), "publish_pack.py", data.get("video", "")],
@@ -518,7 +532,7 @@ class Handler(BaseHTTPRequestHandler):
                 "mix": "文案成片", "silence": "去静音", "autocut": "字幕剪辑",
                 "writer": "本地AI写文案", "auto_vlog": "一条龙·AI文案竖屏成片",
                 "edl_make": "生成决策表", "edl_render_v": "VLOG 竖屏成片", "edl_render_h": "VLOG 横屏成片",
-                "filler": "去填充词/重复镜头", "qc": "技术体检QC", "qc_look": "观感体检QC", "qc_pair": "画面对配自检", "shots": "镜头摘要集锦",
+                "filler": "去填充词/重复镜头", "qc": "技术体检QC", "qc_look": "观感体检QC", "qc_pair": "画面对配自检", "qc_script": "文案定位体检", "shots": "镜头摘要集锦",
                 "publish": "发布素材包", "vlog_sub": "VLOG分段字幕",
                 "placard": "聚合码牌叠加", "vision": "画面识别建索引",
                 "oneclick": "新手一键出片",

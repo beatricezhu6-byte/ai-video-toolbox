@@ -25,6 +25,7 @@ FATAL = [
     "file not found", "invalid data", "素材打不开", "素材损坏",
     "unsupported codec", "不支持的编码", "参数无效", "参数错误",
     "decoder not found", "unknown encoder", "IP address",
+    "文案定位体检没过", "疑似写成招商稿", "文案含招商",
 ]
 
 

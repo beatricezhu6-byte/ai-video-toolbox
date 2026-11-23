@@ -303,7 +303,11 @@ summary::-webkit-details-marker{color:var(--accent)}
         <h2>出片体检（QC）</h2>
         <div class="hint">技术体检：结构/响度/黑帧/字幕逐项核对，出一张12宫格接触表一眼看全片。<br>观感体检：判断好不好看——画面重复/节奏拖沓/运镜晃/曝光，给可解释的分数并指出差在哪、在几秒。</div>
         <label>成片完整路径</label><input type="text" id="qcvideo" placeholder="C:\path\to\成片.mp4">
-        <div class="actions"><button class="ghost" onclick="run('qc')">技术体检</button><button class="ghost" onclick="run('qc_look')">观感体检</button><button class="ghost" onclick="run('qc_pair')">画面对配</button></div>
+        <div class="actions"><button class="ghost" onclick="run('qc')">技术体检</button><button class="ghost" onclick="run('qc_look')">观感体检</button><button class="ghost" onclick="run('qc_pair')">画面对配</button><button class="ghost" onclick="run('qc_script')">文案体检</button></div>
+        <div id="doubtBox" style="display:none;margin-top:12px">
+          <div class="hint" style="color:#b26a00">画面对配存疑句（打开扫一眼，对得上就忽略，对不上换素材）：</div>
+          <img id="doubtImg" style="max-width:100%;border:1px solid #d8dee9;border-radius:8px" alt="存疑句抽帧核对图">
+        </div>
       </div>
       <div class="card">
         <h2>镜头摘要 · Top-K 集锦</h2>
@@ -379,8 +383,8 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); $(t.dataset.p).classList.add('on');
 });
-const logIds={oneclick:'elog',vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',qc_look:'tlog',qc_pair:'tlog',shots:'tlog',publish:'vlog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
-const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',qc_pair:'tstat',shots:'tstat',publish:'vstat'};
+const logIds={oneclick:'elog',vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',qc_look:'tlog',qc_pair:'tlog',qc_script:'tlog',shots:'tlog',publish:'vlog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
+const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',qc_pair:'tstat',qc_script:'tstat',shots:'tstat',publish:'vstat'};
 let curKind='vlog_v';
 const VOICES=[
   ['zh-CN-XiaoxiaoNeural','晓晓·温柔女'],['zh-CN-YunxiNeural','云希·阳光男'],
@@ -486,6 +490,15 @@ async function poll(){
         const ok=s.result==='ok' || (s.result===null && s.returncode===0);
         setStat(s.task, ok?('已归档'):('失败'+(s.error_class==='retryable'?'(可重试)':'')), ok?'done':'fail');
         const rh=$('retryHint'); if(rh) rh.textContent = s.error_msg||'';
+        // 画面对配：有存疑句就显示抽帧核对图，人扫一眼即可
+        if(s.task==='画面对配自检' && ok){
+          fetch('/api/tmpimg?name='+encodeURIComponent('存疑核对图.png'),{method:'HEAD'}).then(r=>{
+            if(r.ok){
+              $('doubtImg').src='/api/tmpimg?name='+encodeURIComponent('存疑核对图.png')+'&t='+Date.now();
+              $('doubtBox').style.display='block';
+            }
+          });
+        } else if(s.task!=='画面对配自检'){ $('doubtBox').style.display='none'; }
         if(ok){loadOutputs(); if(s.task==='writer')loadScript();}
       }
       const el=$( (s.task==='mix'||s.task==='writer'?'melapsed':((s.task&&(s.task.startsWith('vlog')||s.task==='auto_vlog'))?'velapsed':'telapsed')) );

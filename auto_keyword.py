@@ -8,6 +8,7 @@
 
 纯本地规则，不用大模型。优先行业词库命中，再数字短语。
 """
+from pathlib import Path
 
 # 高价值词库（多行业商业宣传场景）。长词在前，优先匹配更完整的词。
 # 客户遇到生僻行业词标不到时，把词加进下面对应分组即可，标点/规则不用动。
@@ -36,6 +37,14 @@ KEYWORDS = [
     # 通用可强调的具体名词（兜底）
     "老板", "顾客", "门店", "生意", "客户", "品牌", "服务", "效率", "时间",
 ]
+
+# 客户自定义词库：根目录"自定义关键词.txt"，一行一个词，改这个文件不用动代码
+_CUSTOM = Path(__file__).parent / "自定义关键词.txt"
+if _CUSTOM.is_file():
+    for _line in _CUSTOM.read_text(encoding="utf-8").splitlines():
+        _w = _line.strip()
+        if _w and not _w.startswith("#") and _w not in KEYWORDS:
+            KEYWORDS.append(_w)
 
 # 不该标红的虚词/泛词（即使匹配也不标）
 STOP = {"全搞定", "方便", "简单", "都搞定", "全覆盖", "更省心", "不玩套路"}

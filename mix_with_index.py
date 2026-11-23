@@ -22,6 +22,19 @@ def main():
     mode = sys.argv[3] if len(sys.argv) > 3 else "shunxu"
     idx = clips_dir / ".vision_index.json"
 
+    # 文案定位体检：招商/分润稿直接拦下，不出片（防止定位跑偏整片报废还没人发现）
+    try:
+        import qc_script
+        _pass, _rep = qc_script.check(script)
+        if not _pass:
+            print(f"[拦截] {_rep['reason']}")
+            print(f"  命中: {', '.join(_rep['dist_hits'])}")
+            print("  → 宣传片应写客户卖点，不是招商分润。改好文案再出片。")
+            return 2
+        print(f"[文案体检] 通过（{_rep['lines']} 句）")
+    except Exception as e:
+        print("[文案体检跳过]", e)
+
     # 没有索引就建（CLIP 本地模型已缓存时约 10~20 秒）
     if not idx.exists():
         print(f"[自动建索引] {clips_dir} 还没有视觉索引，先建索引（首次约1分钟）...")
