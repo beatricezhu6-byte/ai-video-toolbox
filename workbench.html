@@ -386,6 +386,7 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
 const logIds={oneclick:'elog',vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',qc_look:'tlog',qc_pair:'tlog',qc_script:'tlog',shots:'tlog',publish:'vlog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
 const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',qc_pair:'tstat',qc_script:'tstat',shots:'tstat',publish:'vstat'};
 let curKind='vlog_v';
+let _lastDoneTask=null;   // 任务完成只处理一次（显示存疑图/刷新成片库），别每秒重复
 const VOICES=[
   ['zh-CN-XiaoxiaoNeural','晓晓·温柔女'],['zh-CN-YunxiNeural','云希·阳光男'],
   ['zh-CN-XiaoyiNeural','晓伊·甜美女'],['zh-CN-YunjianNeural','云健·磁性男'],
@@ -465,12 +466,16 @@ function runAuto(resume){
   if(el) el.oninput=()=>$(lbl).textContent=el.value;
 });
 function setStat(kind,text,cls){
-  const el=$(statIds[kind]); el.textContent=text; el.className='badge '+cls;
+  // kind 可能是中文任务名（s.task），statIds 用英文 kind 作键——先试英文 curKind，再兜底找任一存在的
+  let el=$(statIds[kind]) || $(statIds[curKind]);
+  if(!el) el=document.querySelector('.badge');
+  if(el){ el.textContent=text; el.className='badge '+cls; }
 }
 async function poll(){
   try{
     const s=await (await fetch('/api/status')).json();
-    const box=$(logIds[s.task||curKind]||'vlog');
+    // 用 curKind（英文任务 kind）查日志框；s.task 是中文名，查 logIds 会落空写进 vlog 框
+    const box=$(logIds[curKind]||'vlog');
     if(s.task){
       box.textContent=s.logs.join('\n');
       // 新手模式：单独更新自己的状态条
@@ -485,21 +490,28 @@ async function poll(){
         }
       }
       box.scrollTop=box.scrollHeight;
-      if(s.running){setStat(s.task,'运行中','run');}
+      if(s.running){setStat(curKind,'运行中','run');}
       else{
         const ok=s.result==='ok' || (s.result===null && s.returncode===0);
-        setStat(s.task, ok?('已归档'):('失败'+(s.error_class==='retryable'?'(可重试)':'')), ok?'done':'fail');
+        setStat(curKind, ok?('已归档'):('失败'+(s.error_class==='retryable'?'(可重试)':'')), ok?'done':'fail');
         const rh=$('retryHint'); if(rh) rh.textContent = s.error_msg||'';
-        // 画面对配：有存疑句就显示抽帧核对图，人扫一眼即可
-        if(s.task==='画面对配自检' && ok){
-          fetch('/api/tmpimg?name='+encodeURIComponent('存疑核对图.png'),{method:'HEAD'}).then(r=>{
-            if(r.ok){
-              $('doubtImg').src='/api/tmpimg?name='+encodeURIComponent('存疑核对图.png')+'&t='+Date.now();
-              $('doubtBox').style.display='block';
-            }
-          });
-        } else if(s.task!=='画面对配自检'){ $('doubtBox').style.display='none'; }
-        if(ok){loadOutputs(); if(s.task==='writer')loadScript();}
+        // 完成回调只跑一次（用 task+时间戳区分重跑），别每秒重复 fetch
+        const doneKey=curKind+'|'+s.stamp;
+        if(doneKey!==_lastDoneTask){
+          _lastDoneTask=doneKey;
+          // 画面对配：直接读报告，有存疑句才显示核对图（不靠 HEAD 探测，后端不支持）
+          if(s.task==='画面对配自检' && ok){
+            fetch('/api/tmpimg?name='+encodeURIComponent('画面对配报告.json')).then(r=>r.ok?r.text():null).then(txt=>{
+              let has=false;
+              try{ has=(JSON.parse(txt).doubt||[]).length>0; }catch(e){}
+              if(has){
+                $('doubtImg').src='/api/tmpimg?name='+encodeURIComponent('存疑核对图.png')+'&t='+Date.now();
+                $('doubtBox').style.display='block';
+              }else{ $('doubtBox').style.display='none'; }
+            });
+          } else if(s.task!=='画面对配自检'){ $('doubtBox').style.display='none'; }
+          if(ok){loadOutputs(); if(s.task==='writer')loadScript();}
+        }
       }
       const el=$( (s.task==='mix'||s.task==='writer'?'melapsed':((s.task&&(s.task.startsWith('vlog')||s.task==='auto_vlog'))?'velapsed':'telapsed')) );
       if(el) el.textContent=s.elapsed?('用时 '+s.elapsed+'s'):'';

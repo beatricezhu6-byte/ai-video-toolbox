@@ -379,6 +379,7 @@ class Handler(BaseHTTPRequestHandler):
                     "error_class": (state["last"] or {}).get("error_class"),
                     "error_msg": (state["last"] or {}).get("error_msg"),
                     "elapsed": round(time.time() - state["start"], 1) if state["start"] else 0,
+                    "stamp": state["start"],   # 前端用来判断是不是同一次任务，完成回调只处理一次
                 })
         elif path == "/api/clips":
             q = parse_qs(u.query)
@@ -412,13 +413,13 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send_error(404)
         elif path == "/api/tmpimg":
-            # 体检报告图（存疑核对图/接触表）：只读 vlog/_tmp 下的 png，防目录穿越
+            # 体检报告/图：只读 vlog/_tmp 下的 png 和 json，防目录穿越
             q = parse_qs(u.query)
             name = q.get("name", [""])[0]
             base = (ROOT / "vlog/_tmp").resolve()
             f = (base / name).resolve()
-            if name.endswith(".png") and f.is_file() and f.parent == base:
-                self._file(f, "image/png")
+            if f.is_file() and f.parent == base and name.endswith((".png", ".json")):
+                self._file(f, "image/png" if name.endswith(".png") else "application/json; charset=utf-8")
             else:
                 self.send_error(404)
         elif path == "/api/readscript":
