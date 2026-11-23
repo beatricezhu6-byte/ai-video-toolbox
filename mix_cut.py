@@ -176,6 +176,21 @@ def main():
     script_path = Path(sys.argv[1])
     media_dir = Path(sys.argv[2])
     mode = sys.argv[3] if len(sys.argv) > 3 else "shunxu"
+    # vision 模式：文件名匹配不上时，用画面内容(CLIP)兜底，专治乱命名素材
+    use_vision = "vision" in [a.lower() for a in sys.argv[3:]]
+    vindex = None
+    if use_vision:
+        try:
+            import vision_match
+            import os
+            vpath = os.environ.get("WB_VISION_INDEX") or None
+            vindex = vision_match.load_index(vpath)
+            if not vindex:
+                print("[提示] 没有视觉索引，画面兜底跳过。请先跑「画面识别建索引」")
+            else:
+                print(f"[视觉兜底] 已加载索引（{vindex.get('count')} 段），文件名匹配不上时按画面内容选")
+        except Exception as e:
+            print("[提示] 视觉兜底不可用:", e)
 
     if not script_path.exists():
         print("[X] 找不到文案文件:", script_path)
@@ -257,6 +272,20 @@ def main():
                             break
                     if idx is not None:
                         break
+            if idx is None and use_vision and vindex:
+                # 文件名没命中 -> 按画面内容匹配（乱命名素材靠这个）
+                try:
+                    used_names = [clips[k].name for k in used]
+                    picked = vision_match.match(hint, vindex, used_names,
+                                                [c.name for c in clips])
+                    if picked:
+                        idx = next((k for k, c in enumerate(clips) if c.name == picked), None)
+                        if idx is not None:
+                            cn = next((it.get("category_cn", "") for it in vindex.get("items", [])
+                                       if it["file"] == picked), "")
+                            print(f"       [画面兜底] {hint} -> {picked}（识别为: {cn}）")
+                except Exception as e:
+                    print("       [画面兜底失败]", e)
             if idx is None:
                 idx = i % len(clips)
             print(f"       [画面映射] {hint}")

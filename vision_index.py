@@ -23,24 +23,22 @@ FF_WIN = r"C:\sadtalker_work\ffmpeg-9.0.1-essentials_build\bin\ffmpeg.exe"
 FF_BASH = "/c/sadtalker_work/ffmpeg-9.0.1-essentials_build/bin/ffmpeg.exe"
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 
-# 场景标签用英文（CLIP 英文训练，中文效果差）。覆盖常见收银/扫码/门店/人物场景。
+# 互斥类别（CLIP 英文训练）。关键：每个类别突出不同的物体/动作，语义不许重叠。
+# 早期用 15 个重叠标签（扫码/付款/递手机都是"手+手机"），CLIP 分数挤在 0.25~0.33 分不开；
+# 改成互斥类别 + 多帧投票后，实测 14 段素材正确分成 5 类。
 LABELS = [
-    "a person paying with a smartphone at a checkout counter",
-    "a smartphone scanning a QR code to make a payment",
-    "a qr code payment sign on a store counter",
-    "a cashier operating a POS card machine",
-    "a customer handing a phone to a cashier",
-    "a grocery store checkout and bagging counter",
-    "a restaurant or fast food counter",
-    "a street food stall or small shop counter",
-    "a close-up of a hand holding a smartphone",
-    "a close-up of a credit card or card machine",
-    "a crowd of people walking in a mall or market",
-    "a store shelf with products",
-    "the outside storefront of a shop at night",
-    "a person's face talking to the camera",
-    "a receipt or paper bag being handed over",
+    "a person holding up a phone to scan a QR code",                 # 0 扫码
+    "a supermarket cashier bagging groceries at a checkout",         # 1 超市收银
+    "a hand swiping a plastic card on a POS terminal",               # 2 刷卡POS
+    "a customer handing a phone across a counter to a cashier",      # 3 递手机
+    "a fast food restaurant service counter",                        # 4 餐饮档口
+    "a printed QR code payment sign standing on a counter",          # 5 码牌立牌
+    "a person face looking at the camera",                           # 6 人脸特写
+    "a shelf of products in a store",                                # 7 货架商品
+    "a crowd of pedestrians walking outdoors",                       # 8 人群街景
 ]
+LABEL_CN = ["扫码", "超市收银", "刷卡POS", "递手机", "餐饮档口", "码牌立牌", "人脸特写", "货架商品", "人群街景"]
+N_FRAMES = 5   # 每段抽 5 帧投票，抵消单帧误判
 
 def ffmpeg_bin():
     return FF_WIN if Path(FF_WIN).exists() else (FF_BASH if Path(FF_BASH).exists() else "ffmpeg")
@@ -59,7 +57,7 @@ def load_model():
     model.eval()
     return torch, model, proc
 
-def extract_frames(video, times=(0.2, 0.5, 0.8)):
+def extract_frames(video, times=None):
     """按比例位置抽帧，返回 PIL Image 列表。用 ffprobe 取时长。"""
     from PIL import Image
     import tempfile
@@ -77,6 +75,8 @@ def extract_frames(video, times=(0.2, 0.5, 0.8)):
         pass
     if not dur or dur < 0.5:
         dur = 3.0
+    if times is None:
+        times = [(i + 0.5) / N_FRAMES for i in range(N_FRAMES)]
     frames = []
     with tempfile.TemporaryDirectory() as td:
         for i, frac in enumerate(times):
@@ -139,21 +139,25 @@ def main():
             iinputs = proc(images=frames, return_tensors="pt")
             ifeat = _feat(model.get_image_features(**iinputs))
             ifeat = ifeat / ifeat.norm(dim=-1, keepdim=True)
-            # 每段素材的特征 = 各帧平均后归一
+            # 多帧投票：每帧单独算类别相似度，再取平均（抵消单帧误判）
+            per_frame = (ifeat @ tfeat.T)             # [n_frame, n_cat]
+            sims = per_frame.mean(dim=0).numpy()
+            # 去重特征仍用各帧图像特征平均后归一
             feat = ifeat.mean(dim=0, keepdim=True)
             feat = feat / feat.norm(dim=-1, keepdim=True)
-            sims = (feat @ tfeat.T)[0].numpy()
         order = np.argsort(-sims)[:topn]
-        labels = [{"label": LABELS[k], "score": round(float(sims[k]), 3)} for k in order]
+        labels = [{"label": LABELS[k], "cn": LABEL_CN[k], "score": round(float(sims[k]), 3)} for k in order]
         items.append({
             "file": c.name,
             "duration": round(dur, 2),
             "top_labels": labels,
-            "scores": [round(float(x), 5) for x in sims],   # 对全部 LABELS 的相似度
+            "category": int(order[0]),                      # 主类别下标
+            "category_cn": LABEL_CN[int(order[0])],         # 主类别中文名
+            "scores": [round(float(x), 5) for x in sims],   # 对全部类别的平均相似度
             "feature": [round(float(x), 5) for x in feat[0].numpy()],
         })
         top = labels[0]
-        print(f"  {c.name}: {top['label']} ({top['score']:.2f})")
+        print(f"  {c.name}: {top['cn']} / {top['label']} ({top['score']:.2f})")
 
     # 去重：特征余弦相似度 > 0.92 视为画面高度相似
     dup = []
@@ -172,6 +176,7 @@ def main():
         "model": "openai/clip-vit-base-patch32",
         "count": len(items),
         "labels": LABELS,
+        "labels_cn": LABEL_CN,
         "label_features": [round(float(x), 5) for x in tfeat[0].numpy()],  # 占位，下面覆盖为全量
         "items": items,
         "duplicates": dup,
