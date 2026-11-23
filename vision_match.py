@@ -75,12 +75,17 @@ def match(hint, index, used_files, candidate_files=None):
         cand = items
 
     # 第一层：文件名命中（原文意图逐段匹配文件名，规范命名时最准）
+    # 先找没用过的；找不到就允许复用——配错类别比复用画面更糟。
+    filename_hits = []
     for t in [t.strip() for t in hint.split("|") if t.strip()]:
         for it in cand:
-            if it["file"] in used_files:
-                continue
             if t in it["file"]:
-                return it["file"]
+                filename_hits.append((it["file"] in used_files, it["file"]))
+    fresh = [f for used_flag, f in filename_hits if not used_flag]
+    if fresh:
+        return fresh[0]
+    if filename_hits:
+        return filename_hits[0][1]   # 全是用过的，复用第一个命中
 
     # 第二层：画面类别匹配（乱命名素材靠这个）
     cats = _intent_to_cats(hint)
@@ -89,8 +94,10 @@ def match(hint, index, used_files, candidate_files=None):
     for cat in cats:
         pool = [(it["scores"][cat], it["file"]) for it in cand
                 if cat < len(it.get("scores", []))]
-        # 优先没用过的：已用的降权
-        pool.sort(key=lambda x: (x[0] - (0.15 if x[1] in used_files else 0)), reverse=True)
+        # 优先没用过的：已用的轻微降权。
+        # 降权不能太大（曾因 0.15 导致"码牌"意图把最贴的码牌素材挤掉、配到刷卡机）——
+        # 配错类别比复用画面更糟，所以宁可复用也要留在该类别里。
+        pool.sort(key=lambda x: (x[0] - (0.04 if x[1] in used_files else 0)), reverse=True)
         if pool and pool[0][0] > best_score:
             best_score, best_file = pool[0][0], pool[0][1]
     return best_file

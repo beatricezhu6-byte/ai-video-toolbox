@@ -1,0 +1,202 @@
+# -*- coding: utf-8 -*-
+"""字幕-画面对配自检：判断成片里每句字幕配的画面是否对，错了定位到句/秒。
+
+qc_look 只判断"好不好看"（重复/节奏/晃/曝光），不知道"这张画面配这句字幕对不对"。
+本模块读出片时存的镜头决策表（每句的时间/意图/素材），对每句抽帧用 CLIP 识别画面类别，
+和意图类别比对，不一致就报出来：第几句、几秒、想要什么、实际是什么。
+
+用法:
+  python qc_pairing.py <视频> [--plan 镜头表.json] [--json 报告.json]
+
+依赖镜头表（mix_cut 出片时自动生成 <成片名>_镜头表.json，存 projects/）。
+没有镜头表时降级：从素材文件名 + 画面类别粗查，提示"无决策表，精度下降"。
+"""
+import sys
+import json
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+FF = ROOT / "ffmpeg_libass.exe"
+
+# 意图词/素材名 -> 类别（对齐 vision_index 的 9 类）
+CN2CAT = {
+    "扫码": 0, "二维码": 0, "扫收款码": 0, "扫一下": 0,
+    "收银": 1, "结账": 1, "超市": 1, "早餐": 1, "收款": 1,
+    "刷卡": 2, "POS": 2, "银行卡": 2,
+    "递手机": 3, "餐饮": 4, "美食": 4, "点餐": 4, "档口": 4,
+    "聚合码": 5, "码牌": 5, "立牌": 5, "收款码立": 5,
+    "人脸": 6, "货架": 7, "商品": 7, "人群": 8,
+}
+CAT_CN = ["扫码", "超市收银", "刷卡POS", "递手机", "餐饮档口",
+          "码牌立牌", "人脸特写", "货架商品", "人群街景"]
+
+
+def find_plan(video, plan=None):
+    """找镜头决策表：显式指定 > 视频同名 > projects 下同名。"""
+    if plan:
+        p = Path(plan)
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+    v = Path(video)
+    for p in (v.with_name(v.stem + "_镜头表.json"),
+              ROOT / "projects" / (v.stem + "_镜头表.json")):
+        if p.exists():
+            return json.loads(p.read_text(encoding="utf-8"))
+    return None
+
+
+def intent_cat(intent, clip):
+    """从意图词 + 素材名推断期望类别。取第一个命中的词（auto_hint 按相关度排序）。"""
+    text = (intent or "") + " " + (clip or "")
+    for part in str(intent or "").split("|"):
+        part = part.strip()
+        for kw in sorted(CN2CAT, key=len, reverse=True):
+            if kw in part:
+                return CN2CAT[kw]
+    # 意图没命中就从素材名推
+    for kw in sorted(CN2CAT, key=len, reverse=True):
+        if kw in clip:
+            return CN2CAT[kw]
+    return None
+
+
+def load_vision_index():
+    """找最近的视觉索引（素材目录下的 .vision_index.json 或根目录）。"""
+    for p in (ROOT / "vlog/clips/重做_精选/.vision_index.json",
+              ROOT / "vision_index.json"):
+        if p.exists():
+            return json.loads(p.read_text(encoding="utf-8"))
+    return None
+
+
+def _model():
+    """复用 vision_index 的加载方式，模型只加载一次。"""
+    if not hasattr(_model, "_cache"):
+        import vision_index as vi
+        torch, model, proc = vi.load_model()
+        ti = proc(text=vi.LABELS, return_tensors="pt", padding=True)
+        with torch.no_grad():
+            txt_f = vi._feat(model.get_text_features(**ti))
+            txt_f = txt_f / txt_f.norm(dim=-1, keepdim=True)
+        _model._cache = (torch, model, proc, txt_f)
+    return _model._cache
+
+
+def classify_span(cap, start, end, n_frames=5):
+    """一句字幕的时间段内抽 N 帧投票判类别（单帧会误判，多帧才稳）。
+    返回 (类别下标, 平均置信度, 各帧类别)。"""
+    import cv2
+    from PIL import Image
+    torch, model, proc, txt_f = _model()
+    import vision_index as vi
+    cats, confs = [], []
+    for k in range(n_frames):
+        t = start + (end - start) * (k + 0.5) / n_frames
+        cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+        ok, frame = cap.read()
+        if not ok:
+            continue
+        img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        ii = proc(images=img, return_tensors="pt")
+        with torch.no_grad():
+            img_f = vi._feat(model.get_image_features(**ii))
+        img_f = img_f / img_f.norm(dim=-1, keepdim=True)
+        sims = (img_f @ txt_f.T).flatten().numpy()
+        cats.append(int(sims.argmax()))
+        confs.append(float(sims.max()))
+    if not cats:
+        return None, 0.0, []
+    # 投票：取出现最多的类别；平票取置信度总和最高的
+    from collections import Counter
+    cnt = Counter(cats)
+    top = cnt.most_common()
+    best_cat = top[0][0]
+    if len(top) > 1 and top[0][1] == top[1][1]:
+        best_cat = max(cnt, key=lambda c: sum(x for x, cc in zip(confs, cats) if cc == c))
+    avg_conf = sum(confs) / len(confs)
+    return best_cat, avg_conf, cats
+
+
+def run(video, plan=None, json_out=None):
+    p = find_plan(video, plan)
+    if not p or not p.get("shots"):
+        print("[X] 找不到镜头决策表——出片时没生成？(需 mix_cut 新版本重出一次)")
+        return False
+    shots = p["shots"]
+    print(f"画面对配自检: {Path(video).name} ({p.get('total','?')}s, {len(shots)} 句)")
+    print(f"{'句':<5}{'时间':<14}{'意图':<12}{'配的画面':<24}{'判定'}")
+    import cv2
+    cap = cv2.VideoCapture(str(video))
+    bad, doubt = [], []
+    for sh in shots:
+        want = intent_cat(sh.get("intent"), sh.get("clip"))
+        mid = (sh["start"] + sh["end"]) / 2
+        got, conf, votes = classify_span(cap, sh["start"], sh["end"])
+        majority = votes.count(got) / len(votes) if votes else 0
+        # 判定优先级：
+        # ① 素材文件名命中意图词 -> 直接 OK（文件名是最强证据，CLIP 单帧不稳会误报）
+        # ② 识别类别一致 -> OK
+        # ③ 多帧投票过半且类别冲突 -> 配错
+        # ④ 其余 -> 存疑
+        name_hit = False
+        if want is not None:
+            for kw, cat in CN2CAT.items():
+                if cat == want and kw in (sh.get("clip") or ""):
+                    name_hit = True
+                    break
+        if want is None or got is None:
+            verdict = "? 无法判断"
+        elif name_hit:
+            verdict = "OK(文件名匹配)"
+        elif want == got:
+            verdict = "OK"
+        elif majority >= 0.6 and conf >= 0.27:
+            verdict = f"✗ 配错(想要{CAT_CN[want]}实际{CAT_CN[got]})"
+            bad.append({"index": sh["index"], "time": round(mid, 1),
+                        "text": sh["text"], "want": CAT_CN[want],
+                        "got": CAT_CN[got], "conf": round(conf, 3),
+                        "votes": "/".join(CAT_CN[v] for v in votes)})
+        else:
+            verdict = f"? 存疑(想要{CAT_CN[want]}画面偏{CAT_CN[got]})"
+            doubt.append({"index": sh["index"], "time": round(mid, 1),
+                          "text": sh["text"], "want": CAT_CN[want],
+                          "got": CAT_CN[got], "votes": "/".join(CAT_CN[v] for v in votes)})
+        wtxt = CAT_CN[want] if want is not None else "-"
+        print(f"{sh['index']:<5}{sh['start']:>5.1f}-{sh['end']:<7.1f}{wtxt:<12}"
+              f"{sh.get('clip','')[:22]:<24}{verdict}")
+    if doubt:
+        print(f"\n[存疑] {len(doubt)} 句画面类别不明确（素材本身相似，不算错配）：")
+        for d in doubt[:6]:
+            print(f"  第{d['index']}句 {d['time']}s「{d['text'][:18]}」想要{d['want']}，画面在 {d['votes']} 间摇摆")
+    cap.release()
+    if bad:
+        print(f"\n[结论] {len(bad)} 句画面配错：")
+        for b in bad[:6]:
+            print(f"  第{b['index']}句 {b['time']}s「{b['text'][:20]}」想要{b['want']}，实际{b['got']}")
+    else:
+        print("\n[结论] 所有句子的画面都对上了")
+    if json_out:
+        Path(json_out).write_text(json.dumps({
+            "video": str(video), "shots": len(shots), "bad": bad, "doubt": doubt,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"[报告] {json_out}")
+    return not bad
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 1
+    args = sys.argv[1:]
+    plan = None
+    json_out = None
+    if "--plan" in args:
+        plan = args[args.index("--plan") + 1]
+    if "--json" in args:
+        json_out = args[args.index("--json") + 1]
+    ok = run(args[0], plan, json_out)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

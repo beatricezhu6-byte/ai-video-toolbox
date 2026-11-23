@@ -97,10 +97,13 @@ def main():
     args = sys.argv[1:]
     rebuild = "--rebuild" in args
     topn = 3
+    out_path = INDEX
     for a in args:
         if a.startswith("--top="):
             topn = int(a.split("=", 1)[1])
-    pos = [a for a in args if not a.startswith("--")]
+        elif a.startswith("--out="):
+            out_path = Path(a.split("=", 1)[1])
+    pos = [a for a in args if not a.startswith("--") and not a.startswith("--out=")]
     if not pos:
         print("用法: python vision_index.py <素材文件夹> [--top 3] [--rebuild]")
         sys.exit(1)
@@ -110,10 +113,10 @@ def main():
         sys.exit(1)
 
     # 已有索引且非重建：直接提示
-    if INDEX.exists() and not rebuild:
-        old = json.loads(INDEX.read_text(encoding="utf-8"))
-        if old.get("folder") == str(folder) and old.get("items"):
-            print(f"[跳过] 已有索引 {INDEX}（{len(old['items'])} 段）。要重算加 --rebuild")
+    if out_path.exists() and not rebuild:
+        old = json.loads(out_path.read_text(encoding="utf-8"))
+        if old.get("items"):
+            print(f"[跳过] 已有索引 {out_path}（{len(old['items'])} 段）。要重算加 --rebuild")
             return
 
     clips = sorted(p for p in folder.iterdir() if p.suffix.lower() in VIDEO_EXT)
@@ -183,8 +186,9 @@ def main():
     }
     # 每个 LABEL 的特征（存全部行，供匹配时把意图文本对齐到标签）
     data["label_features"] = [[round(float(x), 5) for x in row] for row in tfeat.numpy()]
-    INDEX.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[OK] 索引已写入 {INDEX}（{len(items)} 段，{len(dup)} 对疑似重复）")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"[OK] 索引已写入 {out_path}（{len(items)} 段，{len(dup)} 对疑似重复）")
 
 if __name__ == "__main__":
     main()

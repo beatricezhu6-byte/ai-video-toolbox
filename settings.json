@@ -30,7 +30,8 @@
   "subtitle": {
     "scene": "通用",
     "style": "bold-center",
-    "template": "经典大字"
+    "template": "经典大字",
+    "auto_keyword": true
   },
   "brand": {
     "enabled": false,

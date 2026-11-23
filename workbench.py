@@ -164,6 +164,12 @@ def run_task(cmd, task_name, extra_env=None, context=None):
                     ndst = dst.with_name(dst.stem + "_无字幕.mp4")
                     shutil.copy2(str(nosub), str(ndst))
                     log(f"[归档] 无字幕版 {ndst.name}")
+                # 镜头决策表一起归档：画面对配自检要按成片名找到它
+                plan = f.with_name(f.stem + "_镜头表.json")
+                if plan.is_file():
+                    pdst = dst.with_name(dst.stem + "_镜头表.json")
+                    shutil.copy2(str(plan), str(pdst))
+                    log(f"[归档] 镜头表 {pdst.name}")
             except Exception as e:
                 log(f"[归档失败] {e}")
         # 一条龙：脚本自己写进 projects/，这里补验收（不重复归档）
@@ -460,7 +466,7 @@ class Handler(BaseHTTPRequestHandler):
             cmds = {
                 "vlog_v": [str(PY), "vlog_make.py", vfolder, "vlog_final.mp4", "vertical"],
                 "vlog_h": [str(PY), "vlog_make.py", vfolder, "vlog_final.mp4", "horizontal"],
-                "mix": [str(PY), "mix_cut.py", str(ROOT / "mixcut/script.txt"),
+                "mix": [str(PY), "mix_with_index.py", str(ROOT / "mixcut/script.txt"),
                         str(ROOT / (_p.get("folder") or data.get("folder") or "mixcut/clips")),
                         data.get("mode", "shunxu")],
                 "silence": [str(PY), "-m", "auto_editor", data.get("video", ""), "--margin", "0.2s"],
@@ -480,6 +486,8 @@ class Handler(BaseHTTPRequestHandler):
                        "--sheet", str(ROOT / "vlog/_tmp/接触表.png")],
                 "qc_look": [str(PY), "qc_look.py", data.get("video", ""),
                             "--json", str(ROOT / "vlog/_tmp/观感报告.json")],
+                "qc_pair": [str(PY), "qc_pairing.py", data.get("video", ""),
+                            "--json", str(ROOT / "vlog/_tmp/画面对配报告.json")],
                 "shots": [str(PY), "video_shots.py", data.get("video", ""),
                           "--block", str((_p.get("block") or 20)), "--topk", str(_p.get("k") or 3)],
                 "publish": [str(PY), "publish_pack.py", data.get("video", "")],
@@ -496,7 +504,7 @@ class Handler(BaseHTTPRequestHandler):
             if kind not in cmds:
                 self._json({"ok": False, "msg": "未知任务"}, 400)
                 return
-            if kind in ("silence", "autocut", "qc", "qc_look", "shots", "publish", "vlog_sub", "placard") and not data.get("video"):
+            if kind in ("silence", "autocut", "qc", "qc_look", "qc_pair", "shots", "publish", "vlog_sub", "placard") and not data.get("video"):
                 self._json({"ok": False, "msg": "请先填视频路径"}, 400)
                 return
             if kind == "filler" and (not data.get("srt") or not data.get("md")):
@@ -510,7 +518,7 @@ class Handler(BaseHTTPRequestHandler):
                 "mix": "文案成片", "silence": "去静音", "autocut": "字幕剪辑",
                 "writer": "本地AI写文案", "auto_vlog": "一条龙·AI文案竖屏成片",
                 "edl_make": "生成决策表", "edl_render_v": "VLOG 竖屏成片", "edl_render_h": "VLOG 横屏成片",
-                "filler": "去填充词/重复镜头", "qc": "技术体检QC", "qc_look": "观感体检QC", "shots": "镜头摘要集锦",
+                "filler": "去填充词/重复镜头", "qc": "技术体检QC", "qc_look": "观感体检QC", "qc_pair": "画面对配自检", "shots": "镜头摘要集锦",
                 "publish": "发布素材包", "vlog_sub": "VLOG分段字幕",
                 "placard": "聚合码牌叠加", "vision": "画面识别建索引",
                 "oneclick": "新手一键出片",
@@ -526,6 +534,16 @@ class Handler(BaseHTTPRequestHandler):
                     extra_env[envname] = params[key]
             if "sort_by" in params:
                 extra_env["WB_SORT_BY"] = params["sort_by"]
+            # 文案成片：自动带视觉索引，让没写 #画面= 的文案也能按画面内容配镜头
+            # 优先用素材文件夹自己的索引（换素材不失效），没有才退回根目录旧索引
+            if kind == "mix":
+                _clipdir = ROOT / (_p.get("folder") or data.get("folder") or "mixcut/clips")
+                _vidx = _clipdir / ".vision_index.json"
+                if not _vidx.exists():
+                    _vidx = ROOT / "vision_index.json"
+                if _vidx.exists():
+                    extra_env["WB_VISION_INDEX"] = str(_vidx)
+                    print(f"[视觉索引] 用 {_vidx}")
             # 文案场景：写进 script.txt 第一行（保留其余内容）
             if kind == "mix" and params.get("scene"):
                 sf = ROOT / "mixcut/script.txt"

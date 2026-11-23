@@ -182,19 +182,21 @@ def main():
     script_path = Path(sys.argv[1])
     media_dir = Path(sys.argv[2])
     mode = sys.argv[3] if len(sys.argv) > 3 else "shunxu"
-    # vision 模式：文件名匹配不上时，用画面内容(CLIP)兜底，专治乱命名素材
+    # 视觉索引：文件名匹配不上时按画面内容选。
+    # 命令行带 vision，或工作台传了 WB_VISION_INDEX 时加载。
+    # 客户文案零配置（不带 #画面=）时靠它自动配画面，所以要主动加载。
     use_vision = "vision" in [a.lower() for a in sys.argv[3:]]
+    import os as _os
+    vpath = _os.environ.get("WB_VISION_INDEX") or None
     vindex = None
-    if use_vision:
+    if use_vision or vpath:
         try:
             import vision_match
-            import os
-            vpath = os.environ.get("WB_VISION_INDEX") or None
             vindex = vision_match.load_index(vpath)
             if not vindex:
-                print("[提示] 没有视觉索引，画面兜底跳过。请先跑「画面识别建索引」")
+                print("[提示] 没有视觉索引，按画面自动配镜头跳过。请先跑「画面识别建索引」")
             else:
-                print(f"[视觉兜底] 已加载索引（{vindex.get('count')} 段），文件名匹配不上时按画面内容选")
+                print(f"[视觉兜底] 已加载索引（{vindex.get('count')} 段），按画面内容配镜头")
         except Exception as e:
             print("[提示] 视觉兜底不可用:", e)
 
@@ -221,16 +223,48 @@ def main():
     # 让字幕和画面按语义一一对应，不靠顺序轮播，也不靠关键词瞎匹配。
     lines, shot_hints = [], []
     pending_shot = ""
+    # 关键词自动标红：客户文案没写【】时自动挑该强调的名词/品牌/数字
+    auto_kw_on = True
+    try:
+        import config_store
+        auto_kw_on = config_store.load().get("subtitle", {}).get("auto_keyword", True)
+    except Exception:
+        pass
     for ln in raw_lines:
         if ln.startswith("#画面="):
             pending_shot = ln.split("=", 1)[1].strip()
             continue
+        if auto_kw_on and "【" not in ln:
+            try:
+                import auto_keyword
+                marked, added = auto_keyword.mark(ln)
+                if added:
+                    print(f"[自动标红] {marked}")
+                    ln = marked
+            except Exception:
+                pass
         lines.append(ln)
         shot_hints.append(pending_shot)
         pending_shot = ""
     has_shot_map = any(shot_hints)
     if has_shot_map:
         print(f"画面映射: 启用（{sum(1 for h in shot_hints if h)}/{len(shot_hints)} 段指定）")
+    # 自动画面意图：没写 #画面= 的句子，从文案本身推断该配什么画面（客户零配置）
+    auto_hints = {}
+    if not has_shot_map or not all(shot_hints):
+        try:
+            import auto_hint
+            for i, ln in enumerate(lines):
+                if i < len(shot_hints) and shot_hints[i]:
+                    continue   # 手写了 #画面= 的不用推断
+                r = auto_hint.infer(ln)
+                auto_hints[i] = r["hint"]
+            if auto_hints:
+                print(f"自动画面意图: {len(auto_hints)} 段没写 #画面=，已从文案推断")
+                for i, h in list(auto_hints.items())[:3]:
+                    print(f"   [{i+1}] {lines[i][:18]}... -> {h}")
+        except Exception as e:
+            print("[自动画面意图不可用]", e)
     if not lines:
         print("[X] 文案是空的")
         return 1
@@ -247,6 +281,9 @@ def main():
     import os as _os
     NO_SUB_VER = _os.environ.get("WB_NO_SUB_VERSION", "1").lower() in ("1", "true", "yes", "on")
     used, video_parts, audio_parts, clean_parts = [], [], [], []
+    clip_use_count = {}   # 每段素材用了几次（错开取段用，避免总放开头）
+    shot_plan = []   # 镜头决策表：每句的意图/素材/时间，供成片自检画面配对
+    timeline = 0.0
 
     for i, line in enumerate(lines):
         import ass_render
@@ -257,8 +294,10 @@ def main():
         if not audio_path:
             continue
 
-        # 优先级：#画面= 显式映射 > 智能关键词 > 顺序轮播
+        # 优先级：#画面= 显式映射 > 自动从文案推断 > 智能关键词 > 顺序轮播
         hint = shot_hints[i] if i < len(shot_hints) else ""
+        if not hint and i in auto_hints:
+            hint = auto_hints[i]
         if hint:
             # 支持 | 分隔多个候选关键词，按出现顺序逐个匹配文件名
             cands = [t.strip() for t in hint.split("|") if t.strip()]
@@ -278,8 +317,9 @@ def main():
                             break
                     if idx is not None:
                         break
-            if idx is None and use_vision and vindex:
-                # 文件名没命中 -> 按画面内容匹配（乱命名素材靠这个）
+            if idx is None and vindex:
+                # 文件名没命中 -> 按画面内容匹配（自动推断/乱命名素材靠这个）
+                # 注意：有索引就用，不依赖命令行 vision 参数——客户文案零配置时也要能配画面
                 try:
                     used_names = [clips[k].name for k in used]
                     picked = vision_match.match(hint, vindex, used_names,
@@ -308,6 +348,16 @@ def main():
 
         audio = AudioFileClip(audio_path)
         dur = audio.duration
+        # 记下这一句的意图/画面/时间，供出片后自检"字幕和画面对不对"
+        shot_plan.append({
+            "index": i + 1,
+            "start": round(timeline, 2),
+            "end": round(timeline + dur, 2),
+            "text": plain,
+            "intent": hint,
+            "clip": src.name,
+        })
+        timeline += dur
         try:
             v = VideoFileClip(str(src)).without_audio()
         except Exception as e:
@@ -315,10 +365,24 @@ def main():
             audio.close()
             continue
 
-        if v.duration < dur:                       # 素材短就循环
+        # 节奏自动：同一素材被多次使用时错开取段，避免总看到开头同一帧（画面重复感）
+        src_dur = v.duration
+        n_use = clip_use_count.get(src.name, 0)
+        clip_use_count[src.name] = n_use + 1
+        if src_dur < dur:                          # 素材短就循环
             from moviepy.editor import concatenate_videoclips as cat
-            v = cat([v] * (int(dur / v.duration) + 1))
-        v = fit_clip(v.subclip(0, dur))            # 统一分辨率
+            v = cat([v] * (int(dur / src_dur) + 1))
+            v = v.subclip(0, dur)
+        else:
+            # 起点：第1次用 0，第2次起往后错开（每步 1/3 素材长，且不超过可错开范围）
+            max_offset = max(0.0, src_dur - dur)
+            offset = min(n_use * src_dur / 3.0, max_offset)
+            if offset > 0.1:
+                v = v.subclip(offset, offset + dur)
+                print(f"       [错开取段] {src.name} 从 {offset:.1f}s 起（第{n_use+1}次用）")
+            else:
+                v = v.subclip(0, dur)
+        v = fit_clip(v)                            # 统一分辨率
 
         if USE_ASS:
             # 专业逐字高亮：Whisper 字级时间戳 -> ASS 卡拉OK -> libass 烧录
@@ -356,6 +420,19 @@ def main():
     out = script_path.with_name(script_path.stem + "_final.mp4")
     final.write_videofile(str(out), fps=FPS, codec="libx264", audio_codec="aac")
     print("[OK] 输出:", out)
+
+    # 镜头决策表：跟着成片存一份，出片后 QC 自检画面对配用
+    import json as _json
+    plan_path = out.with_name(out.stem + "_镜头表.json")
+    try:
+        plan_path.write_text(_json.dumps({
+            "video": out.name,
+            "total": round(timeline, 2),
+            "shots": shot_plan,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("[OK] 镜头决策表:", plan_path.name)
+    except Exception as e:
+        print("[镜头表写入失败]", e)
 
     # BGM + 人声闪避：说话时压低音乐、停顿回升（复用 vlog_make 的成熟实现）
     # 从 settings.json 的 vlog 段读配置，和 VLOG 链路共用唯一真相源

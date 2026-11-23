@@ -303,7 +303,7 @@ summary::-webkit-details-marker{color:var(--accent)}
         <h2>出片体检（QC）</h2>
         <div class="hint">技术体检：结构/响度/黑帧/字幕逐项核对，出一张12宫格接触表一眼看全片。<br>观感体检：判断好不好看——画面重复/节奏拖沓/运镜晃/曝光，给可解释的分数并指出差在哪、在几秒。</div>
         <label>成片完整路径</label><input type="text" id="qcvideo" placeholder="C:\path\to\成片.mp4">
-        <div class="actions"><button class="ghost" onclick="run('qc')">技术体检</button><button class="ghost" onclick="run('qc_look')">观感体检</button></div>
+        <div class="actions"><button class="ghost" onclick="run('qc')">技术体检</button><button class="ghost" onclick="run('qc_look')">观感体检</button><button class="ghost" onclick="run('qc_pair')">画面对配</button></div>
       </div>
       <div class="card">
         <h2>镜头摘要 · Top-K 集锦</h2>
@@ -379,8 +379,8 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); $(t.dataset.p).classList.add('on');
 });
-const logIds={oneclick:'elog',vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',qc_look:'tlog',shots:'tlog',publish:'vlog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
-const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',shots:'tstat',publish:'vstat'};
+const logIds={oneclick:'elog',vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',qc_look:'tlog',qc_pair:'tlog',shots:'tlog',publish:'vlog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
+const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',qc_pair:'tstat',shots:'tstat',publish:'vstat'};
 let curKind='vlog_v';
 const VOICES=[
   ['zh-CN-XiaoxiaoNeural','晓晓·温柔女'],['zh-CN-YunxiNeural','云希·阳光男'],
@@ -400,7 +400,7 @@ async function run(kind,params){
   if(kind==='silence'){body.video=$('silvideo').value.trim();}
   if(kind==='autocut'){body.video=$('acvideo').value.trim();}
   if(kind==='filler'){body.srt=$('fillsrt').value.trim();body.md=$('fillmd').value.trim();}
-  if(kind==='qc'||kind==='qc_look'){body.video=$('qcvideo').value.trim();}
+  if(kind==='qc'||kind==='qc_look'||kind==='qc_pair'){body.video=$('qcvideo').value.trim();}
   if(kind==='shots'){body.video=$('shotvideo').value.trim();body.params={block:$('shotblock').value,k:$('shotk').value};}
   if(kind==='publish'){body.video=$('pubvideo').value.trim();}
   if(kind==='placard'){body.video=$('plvideo').value.trim();body.x=+$('plx').value/100;body.y=+$('ply').value/100;body.h=+$('plh').value/100;}
