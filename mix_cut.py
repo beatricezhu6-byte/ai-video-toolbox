@@ -29,7 +29,11 @@ VOICE = _V.get("voice", "zh-CN-XiaoxiaoNeural")
 VOICE_RATE = _V.get("rate") if _V.get("mode") == "natural" else None
 VOICE_PITCH = _V.get("pitch") if _V.get("mode") == "natural" else None
 VOICE_ENGINE = _V.get("engine", "edge")   # edge=在线edge-tts / melo=本地MeloTTS（CPU离线更自然）
-MELO_SPEED = float(_V.get("melo_speed", 1.15))
+MELO_SPEED = float(_V.get("melo_speed", 1.10))
+# 韵律参数：控制语调起伏/语气丰富度，用户试听选定 D 档（抑扬最强）
+MELO_SDP = float(_V.get("melo_sdp_ratio", 0.9))
+MELO_NOISE = float(_V.get("melo_noise_scale", 0.9))
+MELO_NOISE_W = float(_V.get("melo_noise_scale_w", 1.1))
 SUB_STYLE = _cfg.load().get("subtitle", {}).get("style", "karaoke")  # 字幕玩法
 SUB_TEMPLATE = _cfg.load().get("subtitle", {}).get("template", "")    # 成品字幕模板
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"}
@@ -56,7 +60,9 @@ def tts_line(text, out_audio, voice=None, rate=None, pitch=None, volume=None):
     if VOICE_ENGINE == "melo":
         import melo_tts
         wav_path = str(Path(out_audio).with_suffix(".wav"))
-        got = melo_tts.synth(text, wav_path, speed=MELO_SPEED)
+        got = melo_tts.synth(text, wav_path, speed=MELO_SPEED,
+                             sdp_ratio=MELO_SDP, noise_scale=MELO_NOISE,
+                             noise_scale_w=MELO_NOISE_W)
         return got
     use_voice = voice or VOICE
     kw = {}

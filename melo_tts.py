@@ -57,12 +57,14 @@ def _normalize(src, dst, target_lufs=-16.0):
     return dst
 
 
-def synth(text, out_path, speed=1.15):
-    """把中文文本合成到 out_path（wav），统一响度后返回。失败返回 None。"""
+def synth(text, out_path, speed=1.10, sdp_ratio=0.9, noise_scale=0.9, noise_scale_w=1.1):
+    """把中文文本合成到 out_path（wav），统一响度后返回。失败返回 None。
+    sdp_ratio/noise_scale/noise_scale_w 控制语调起伏与情感丰富度（用户试听选定 D 档）。"""
     try:
         m, spk = _load()
         raw = Path(str(out_path) + ".raw.wav")     # 先写原始，再归一化到 out_path
-        m.tts_to_file(text, spk, str(raw), speed=speed)
+        m.tts_to_file(text, spk, str(raw), speed=speed, sdp_ratio=sdp_ratio,
+                      noise_scale=noise_scale, noise_scale_w=noise_scale_w)
         if raw.exists() and raw.stat().st_size > 1000:
             return _normalize(raw, out_path)
     except Exception as e:

@@ -22,7 +22,10 @@
       "zh-CN-YunjianNeural"
     ],
     "engine": "melo",
-    "melo_speed": 1.15
+    "melo_speed": 1.10,
+    "melo_sdp_ratio": 0.9,
+    "melo_noise_scale": 0.9,
+    "melo_noise_scale_w": 1.1
   },
   "subtitle": {
     "scene": "通用",
