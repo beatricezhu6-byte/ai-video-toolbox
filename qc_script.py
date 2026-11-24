@@ -9,27 +9,64 @@
   python qc_script.py <文案.txt> [--json 报告.json]
 退出码: 0=通过（正常宣传稿）  2=拦截（疑似招商/内部稿）
 
-判定口径（只看内容特征，不做语义猜测）：
-  - 命中"分销/招商特征词"且"分钱/层级词"组合 → 拦截（高置信）
-  - 仅命中单个弱特征词 → 提示不拦截（避免误伤正常商业宣传）
-  - #开头的是配置行，不参与扫描
+判定口径（三层，只看内容特征，不做语义猜测）：
+  第1层 强词：明确的招商/传销/多级分销词，单个命中即拦。
+  第2层 句式：正则抓"招X代理""发展X下线""X级返利""拉人头""多劳多得不封顶"
+             等同义改写句式，躲开强词也拦得住。
+  第3层 组合：把特征分三组（招人动作 / 层级结构 / 分钱承诺），
+             同时命中≥2组才拦；只占一组（如正常稿只提"收益""费率"）不拦。
+  #开头的是配置行，不参与扫描。匹配前去掉【】/#画面= 等标记，防干扰。
 """
 import sys
 import re
 import json
 from pathlib import Path
 
-# 招商/分销的强特征：这些词出现在宣传稿里通常意味着定位跑偏
-DIST_WORDS = [
-    "分润", "分销", "下线", "上家", "代理", "加盟", "招商", "提成",
-    "返佣", "佣金", "团队计酬", "发展会员", "拉人头", "层级", "返利",
+# 第1层：强特征词，明确属于招商/传销/多级分销/内部操作，单个命中即拦。
+# 注意：只收招商"专有"词；"招募/团队/等级/收益/费率"这类正常商业常用词一律不收，
+# 否则"招募店员""会员等级越高折扣越多"这种正常稿会被误伤（已踩过，见避坑笔记）。
+STRONG_WORDS = [
+    # 分销/传销身份与动作（招商专有）
+    "分润", "分销", "下线", "上家", "下家", "代理", "加盟", "招商", "提成",
+    "返佣", "佣金", "抽成", "抽佣", "团队计酬", "发展会员", "拉人头", "层级返利",
+    "返利", "招募合伙", "招募代理", "招代理", "招加盟", "招分销",
+    "城市合伙", "区域合伙", "招合伙人", "诚招代理", "招募加盟商",
+    "零投入创业", "零成本创业", "无本创业", "入门费", "囤货",
+    "拉新有奖", "发展团队", "发展下级", "发展下线", "团队奖励",
+    "推荐奖励", "邀请奖励", "静态收益", "动态收益",
+    # 多级/层级结构（招商专有）
+    "多级分销", "二级分销", "三级分销", "三级奖励", "级差", "身份层级",
     # 内部操作手册味（面向客户的宣传稿不该出现）
-    "注册流程", "后台操作", "提现", "结算规则", "身份层级",
+    "注册流程", "后台操作", "提现", "结算规则",
 ]
-# 分钱/等级词：和强特征组合出现才拦截，单独出现不拦（正常稿也会提"利润""费率"）
-MONEY_WORDS = [
-    "美元", "万元", "分成", "比例", "等级", "升级", "业绩", "返点",
-    "日入", "月入", "躺赚", "被动收入", "收益",
+# 兼容旧字段名（有外部脚本可能引用）
+DIST_WORDS = STRONG_WORDS
+
+# 弱特征词：只在第3层组合里用，且每组都收"招商导向"的词，不收正常商业词
+# 招人动作组：招的是代理/合伙/加盟，不是招店员
+RECRUIT_WORDS = ["招募代理", "招募合伙", "招代理", "招加盟", "招分销", "诚招",
+                 "发展团队", "发展下级", "发展下线", "拉人头", "拉新有奖",
+                 "城市合伙", "区域合伙", "合伙人", "加盟商", "经销伙伴"]
+# 层级结构组：多级分销结构，不是会员等级/员工晋升
+TIER_WORDS = ["下线", "下家", "级差", "层级返利", "多级分销", "二级分销",
+              "三级分销", "三级奖励", "身份层级", "越往上", "层级"]
+# 分钱承诺组：靠发展人员拿的钱，不是正常营收/费率/折扣
+MONEY_WORDS = ["分润", "返佣", "佣金", "抽成", "抽佣", "提成", "返利", "躺赚",
+               "日入", "月入", "被动收入", "睡后收入", "不封顶", "多劳多得",
+               "自动赚钱", "静态收益", "动态收益", "拿得越多", "赚得越多",
+               "返钱", "拿分成"]
+
+# 第2层：句式正则（覆盖同义改写），匹配前已去掉标记符号
+PATTERNS = [
+    (r"招.{0,4}(代理|加盟|经销|合伙|合伙人|分销)", "招募代理/合伙句式"),
+    (r"(招募|诚招|诚邀|寻找).{0,6}(志同道合|有识之士|伙伴|合伙人|队友|一同创业|共同创业|一起创业)", "招募伙伴共创句式"),
+    (r"(发展|招募|拉|找).{0,4}(下线|下家|会员|团队|人头)", "发展下线/拉人头句式"),
+    (r"[\u4e00-\u9fa5]{0,3}级.{0,6}(返利|返钱|奖励|提成|分润|佣金|分成|多级)", "多级返利句式"),
+    (r"(越往上|级别越高|等级越高).{0,8}(分润|返利|提成|佣金|抽成|奖励|拿得|赚得)", "层级递增分钱句式"),
+    (r"(拉人头|拉新|邀请|推荐).{0,8}(奖励|返钱|佣金|提成|抽成|有奖)", "拉新给钱句式"),
+    (r"(躺赚|睡后收入|被动收入|自动赚钱|不封顶|多劳多得)", "躺赚/不封顶话术"),
+    (r"(零投入|零成本|无本|不投钱).{0,6}(创业|赚钱|月入|加入)", "零成本创业话术"),
+    (r"日入过万|月入过万|月入\d+万|年入\d+万|轻松月入", "高收入承诺话术"),
 ]
 
 
@@ -44,39 +81,65 @@ def load_lines(path):
     return out
 
 
+def _clean(text):
+    """去标记符号，保留文字，防止 #画面= /【】/| 干扰匹配。"""
+    t = re.sub(r"#画面\s*=", "", text)
+    t = t.replace("【", "").replace("】", "").replace("|", " ").replace("，", " ").replace("。", " ")
+    return t
+
+
 def check(path):
     """返回 (passed, report)。passed=False 表示应拦截。"""
     lines = load_lines(path)
-    full = "\n".join(t for _, t in lines)
+    full = _clean("\n".join(t for _, t in lines))
 
-    dist_hits = []
-    money_hits = []
-    for w in DIST_WORDS:
-        if w in full:
-            dist_hits.append(w)
-    for w in MONEY_WORDS:
-        if w in full:
-            money_hits.append(w)
+    # 第1层：强词
+    strong_hits = [w for w in STRONG_WORDS if w in full]
 
-    # 命中强特征即拦截——这些词本身就不该出现在面向客户的宣传片里
-    passed = len(dist_hits) == 0
-    # 只有弱的钱/等级词，不拦（"利润""费率"是正常卖点）
-    verdict = "拦截" if not passed else "通过"
+    # 第2层：句式
+    pattern_hits = [name for pat, name in PATTERNS if re.search(pat, full)]
+
+    # 第3层：三组组合。必须"分钱承诺"+"（招人动作 或 层级结构）"才拦——
+    # 只招人不提分钱（招店员）不拦；只提层级分钱但没有招人（正常返利宣传）也交给强词/句式判断。
+    groups = {
+        "招人动作": [w for w in RECRUIT_WORDS if w in full],
+        "层级结构": [w for w in TIER_WORDS if w in full],
+        "分钱承诺": [w for w in MONEY_WORDS if w in full],
+    }
+    hit_groups = [g for g, ws in groups.items() if ws]
+    combo_hit = bool(groups["分钱承诺"]) and (bool(groups["招人动作"]) or bool(groups["层级结构"]))
+
+    # 命中即拦的条件
+    blocked = bool(strong_hits) or bool(pattern_hits) or combo_hit
+    passed = not blocked
+
+    # 汇总命中的词（供报告展示）
+    dist_hits = list(strong_hits)
+    for ws in groups.values():
+        for w in ws:
+            if w not in dist_hits:
+                dist_hits.append(w)
+
+    if strong_hits:
+        reason = "文案含明确的招商/分销/内部操作特征词，疑似定位跑偏（宣传片讲成了招商稿）"
+    elif pattern_hits:
+        reason = f"文案命中招商话术句式（{'、'.join(pattern_hits)}），改写说法也拦下"
+    elif combo_hit:
+        reason = f"文案同时含招人/层级 与 分钱承诺（{'、'.join(hit_groups)}），疑似招商稿"
+    else:
+        reason = "未发现招商/分销特征，正常宣传稿（收益/费率/折扣等正常卖点不误伤）"
 
     report = {
         "file": Path(path).name,
-        "verdict": verdict,
+        "verdict": "拦截" if not passed else "通过",
         "dist_hits": dist_hits,
-        "money_hits": money_hits,
+        "strong_hits": strong_hits,
+        "pattern_hits": pattern_hits,
+        "hit_groups": hit_groups,
+        "money_hits": groups["分钱承诺"],
         "lines": len(lines),
-        "reason": "",
+        "reason": reason,
     }
-    if not passed:
-        report["reason"] = "文案含招商/分销/内部操作特征词，疑似定位跑偏（宣传片讲成了招商稿）"
-    elif money_hits:
-        report["reason"] = f"含 {len(money_hits)} 个收益/等级词（{','.join(money_hits)}），属正常商业卖点，放行"
-    else:
-        report["reason"] = "未发现招商/分销特征，正常宣传稿"
     return passed, report
 
 
@@ -97,7 +160,12 @@ def main():
     print(f"文案定位体检: {rep['file']} ({rep['lines']} 句)")
     if not passed:
         print(f"[拦截] {rep['reason']}")
-        print(f"  命中的招商特征词: {', '.join(rep['dist_hits'])}")
+        if rep["strong_hits"]:
+            print(f"  强特征词: {', '.join(rep['strong_hits'])}")
+        if rep["pattern_hits"]:
+            print(f"  命中句式: {'、'.join(rep['pattern_hits'])}")
+        if rep["hit_groups"]:
+            print(f"  特征组合: {'+'.join(rep['hit_groups'])}")
         print("  → 请确认文案定位：宣传片应写客户卖点，不是招商分润。")
         print("  → 如确实要保留，把这些词改掉或重写成面向客户的说法再出片。")
     else:

@@ -12,6 +12,7 @@ LLMLocal/*.dll
 
 # 临时文件 / 日志 / 测试产物
 _tmp/
+.playwright-cli/
 *.log
 fp_*.png
 real_prev_*.png
