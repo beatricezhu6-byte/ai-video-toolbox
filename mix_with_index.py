@@ -58,11 +58,14 @@ def main():
                  and not p.name.startswith(".")]
         kept = [p for p in files if p.name not in drop]
         if dups and kept:
-            sel = clips_dir / ".去重精选"
+            import hashlib
+            # 目录名带素材清单指纹：同批素材复用同一目录，换素材自动用新目录。
+            # 不逐个 unlink 清空、也不硬删除——和 melo_tts 同理，客户素材有重复时每个链接删一次，
+            # 反复出片会累计触发沙箱 bulk-delete 保护中断任务；旧目录是硬链接，留着几乎不占空间。
+            manifest = "|".join(sorted(p.name for p in kept))
+            tag = hashlib.md5(manifest.encode("utf-8")).hexdigest()[:8]
+            sel = clips_dir / (".去重精选_" + tag)
             sel.mkdir(exist_ok=True)
-            for p in sel.iterdir():     # 清空旧链接（只删链接文件，不碰原素材）
-                if p.is_file():
-                    p.unlink()
             for p in kept:
                 dst = sel / p.name
                 if not dst.exists():
