@@ -22,7 +22,8 @@ FF = ROOT / "ffmpeg_libass.exe"
 # 意图词/素材名 -> 类别（对齐 vision_index 的 9 类）
 CN2CAT = {
     "扫码": 0, "二维码": 0, "扫收款码": 0, "扫一下": 0,
-    "收银": 1, "结账": 1, "超市": 1, "早餐": 1, "收款": 1,
+    "收银": 1, "结账": 1, "超市": 1, "收款": 1,
+    "早餐": 4, 
     "刷卡": 2, "POS": 2, "银行卡": 2,
     "递手机": 3, "餐饮": 4, "美食": 4, "点餐": 4, "档口": 4,
     "聚合码": 5, "码牌": 5, "立牌": 5, "收款码立": 5,
@@ -45,19 +46,24 @@ def find_plan(video, plan=None):
     return None
 
 
-def intent_cat(intent, clip):
-    """从意图词 + 素材名推断期望类别。取第一个命中的词（auto_hint 按相关度排序）。"""
-    text = (intent or "") + " " + (clip or "")
+def intent_cat(intent, clip=None):
+    """只从意图词推断期望类别——自检也不能依赖素材文件名。"""
     for part in str(intent or "").split("|"):
         part = part.strip()
         for kw in sorted(CN2CAT, key=len, reverse=True):
             if kw in part:
                 return CN2CAT[kw]
-    # 意图没命中就从素材名推
-    for kw in sorted(CN2CAT, key=len, reverse=True):
-        if kw in clip:
-            return CN2CAT[kw]
     return None
+
+
+def _related_pool(cat):
+    """取该意图的相关类别池（和 vision_match 同源）。支付场景画面相近，
+    池内类别算配得上，硬性要求主类别完全一致会误报。"""
+    try:
+        import vision_match
+        return vision_match.POOL.get(cat, {cat})
+    except Exception:
+        return {cat}
 
 
 def load_vision_index():
@@ -178,22 +184,13 @@ def run(video, plan=None, json_out=None):
                     got, conf, votes = got2, conf2, votes2
                     rechecked = True
         majority = votes.count(got) / len(votes) if votes else 0
-        # 判定优先级：
-        # ① 素材文件名命中意图词 -> 直接 OK（文件名是最强证据，CLIP 单帧不稳会误报）
-        # ② 识别类别一致 -> OK
-        # ③ 多帧投票过半且类别冲突 -> 配错
-        # ④ 其余 -> 存疑
-        name_hit = False
-        if want is not None:
-            for kw, cat in CN2CAT.items():
-                if cat == want and kw in (sh.get("clip") or ""):
-                    name_hit = True
-                    break
+        # 判定优先级（只看画面，不看文件名）：
+        # ① 识别类别 == 意图类别，或在意图的相关类别池内 -> OK
+        # ② 多帧投票过半且类别冲突（池外） -> 配错
+        # ③ 其余 -> 存疑
         if want is None or got is None:
             verdict = "? 无法判断"
-        elif name_hit:
-            verdict = "OK(文件名匹配)"
-        elif want == got:
+        elif want == got or got in _related_pool(want):
             verdict = "OK"
         elif majority >= 0.6 and conf >= 0.27:
             verdict = f"✗ 配错(想要{CAT_CN[want]}实际{CAT_CN[got]})"

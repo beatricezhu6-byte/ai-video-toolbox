@@ -294,47 +294,31 @@ def main():
         if not audio_path:
             continue
 
-        # 优先级：#画面= 显式映射 > 自动从文案推断 > 智能关键词 > 顺序轮播
+        # 配画面：只看素材画面，不看文件名。
+        # 意图词（#画面= 手写 或 自动推断）只用来选"画面类别"，不拿来匹配文件名——
+        # 素材叫 a.mp4 也要照样配。有视觉索引走纯视觉匹配，没索引才顺序轮播兜底。
         hint = shot_hints[i] if i < len(shot_hints) else ""
         if not hint and i in auto_hints:
             hint = auto_hints[i]
-        if hint:
-            # 支持 | 分隔多个候选关键词，按出现顺序逐个匹配文件名
-            cands = [t.strip() for t in hint.split("|") if t.strip()]
-            idx = None
-            for t in cands:
-                for k, c in enumerate(clips):
-                    if k not in used and t in c.name:
-                        idx = k
-                        break
-                if idx is not None:
-                    break
-            if idx is None:  # 候选都被用了：允许复用第一个命中的
-                for t in cands:
-                    for k, c in enumerate(clips):
-                        if t in c.name:
-                            idx = k
-                            break
+        idx = None
+        if hint and vindex:
+            try:
+                import vision_match
+                used_names = [clips[k].name for k in used]
+                picked = vision_match.match(hint, vindex, used_names,
+                                            [c.name for c in clips])
+                if picked:
+                    idx = next((k for k, c in enumerate(clips) if c.name == picked), None)
                     if idx is not None:
-                        break
-            if idx is None and vindex:
-                # 文件名没命中 -> 按画面内容匹配（自动推断/乱命名素材靠这个）
-                # 注意：有索引就用，不依赖命令行 vision 参数——客户文案零配置时也要能配画面
-                try:
-                    used_names = [clips[k].name for k in used]
-                    picked = vision_match.match(hint, vindex, used_names,
-                                                [c.name for c in clips])
-                    if picked:
-                        idx = next((k for k, c in enumerate(clips) if c.name == picked), None)
-                        if idx is not None:
-                            cn = next((it.get("category_cn", "") for it in vindex.get("items", [])
-                                       if it["file"] == picked), "")
-                            print(f"       [画面兜底] {hint} -> {picked}（识别为: {cn}）")
-                except Exception as e:
-                    print("       [画面兜底失败]", e)
-            if idx is None:
-                idx = i % len(clips)
-            print(f"       [画面映射] {hint}")
+                        cn = next((it.get("category_cn", "") for it in vindex.get("items", [])
+                                   if it["file"] == picked), "")
+                        print(f"       [画面匹配] {hint} -> {picked}（识别为: {cn}）")
+            except Exception as e:
+                print("       [画面匹配失败]", e)
+        if idx is None:
+            idx = i % len(clips)
+        if hint:
+            print(f"       [画面意图] {hint}")
         elif mode in ("智能", "zhineng"):
             idx = keyword_match(line, [c.name for c in clips])
             toks = re.findall(r"[\u4e00-\u9fa5]{2,}|[a-zA-Z]{2,}", line.lower())
