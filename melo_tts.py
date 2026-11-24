@@ -47,7 +47,9 @@ def _normalize(src, dst, target_lufs=-16.0):
                             "-af", filt, "-ar", "44100", "-ac", "1", str(dst)],
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         if r.returncode == 0 and Path(dst).exists() and Path(dst).stat().st_size > 1000:
-            Path(src).unlink(missing_ok=True)   # 归一化成功，删中间文件
+            # 不删中间 wav：① 项目约定禁止硬删除；② 每句删一次，10句配音+反复出片
+            # 会在一个会话内累计触发沙箱 bulk-delete 保护，把正常出片误伤中断。
+            # 中间文件用固定名（a0.wav 等），下次运行直接覆盖，不会无限堆积。
             return dst
     except Exception as e:
         print(f"  [响度归一化跳过] {str(e)[:80]}")
