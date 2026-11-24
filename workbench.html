@@ -198,7 +198,7 @@ summary::-webkit-details-marker{color:var(--accent)}
     <div class="card">
       <h2>运行日志</h2>
       <div class="status"><span id="vstat" class="badge">空闲</span><span id="velapsed"></span></div>
-      <div id="vlog" class="logbox">等待任务…</div>
+      <div id="vloglog" class="logbox">等待任务…</div>
     </div>
   </div>
 </div>
@@ -350,7 +350,7 @@ summary::-webkit-details-marker{color:var(--accent)}
 <div class="page" id="lib">
   <div class="card">
     <h2>成片预览</h2>
-    <div id="player" class="player" style="display:none"><video id="pv" controls></video></div>
+    <div id="player" class="player" style="display:none"><video id="playvideo" controls></video></div>
     <div id="outputs" class="outputs"></div>
     <div id="historyPanel" class="note" style="display:none"></div>
     <div class="actions">
@@ -383,7 +383,7 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); $(t.dataset.p).classList.add('on');
 });
-const logIds={oneclick:'elog',vlog_v:'vlog',vlog_h:'vlog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vlog',edl_make:'vlog',edl_render_v:'vlog',edl_render_h:'vlog',filler:'tlog',qc:'tlog',qc_look:'tlog',qc_pair:'tlog',qc_script:'tlog',shots:'tlog',publish:'vlog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
+const logIds={oneclick:'elog',vlog_v:'vloglog',vlog_h:'vloglog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vloglog',edl_make:'vloglog',edl_render_v:'vloglog',edl_render_h:'vloglog',filler:'tlog',qc:'tlog',qc_look:'tlog',qc_pair:'tlog',qc_script:'tlog',shots:'tlog',publish:'vloglog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
 const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',qc_pair:'tstat',qc_script:'tstat',shots:'tstat',publish:'vstat'};
 let curKind='vlog_v';
 let _lastDoneTask=null;   // 任务完成只处理一次（显示存疑图/刷新成片库），别每秒重复
@@ -475,7 +475,7 @@ async function poll(){
   try{
     const s=await (await fetch('/api/status')).json();
     // 用 curKind（英文任务 kind）查日志框；s.task 是中文名，查 logIds 会落空写进 vlog 框
-    const box=$(logIds[curKind]||'vlog');
+    const box=$(logIds[curKind]||'vloglog');
     if(s.task){
       box.textContent=s.logs.join('\n');
       // 新手模式：单独更新自己的状态条
@@ -561,7 +561,7 @@ async function loadOutputs(){
       </div></div>
     </div>`).join(''):'<div class="empty">还没有成片，先去生成一个</div>';
 }
-function play(url){$('pv').src=url;$('player').style.display='block';$('player').scrollIntoView({behavior:'smooth'});}
+function play(url){$('playvideo').src=url;$('player').style.display='block';$('player').scrollIntoView({behavior:'smooth'});}
 async function showHistory(name){
   const list=await (await fetch('/api/history?name='+encodeURIComponent(name))).json();
   const p=$('historyPanel'); p.style.display='block';
