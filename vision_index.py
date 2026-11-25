@@ -96,6 +96,7 @@ def extract_frames(video, times=None):
 def main():
     args = sys.argv[1:]
     rebuild = "--rebuild" in args
+    use_vl = "--vl" in args   # 加 --vl 才跑视觉大模型生成画面描述（约11秒/段）
     topn = 3
     out_path = INDEX
     for a in args:
@@ -161,6 +162,21 @@ def main():
         })
         top = labels[0]
         print(f"  {c.name}: {top['cn']} / {top['label']} ({top['score']:.2f})")
+        # 可选：用视觉大模型生成画面描述（看得懂具体场景，不是大类标签）
+        if use_vl:
+            try:
+                import cv2, vl_desc
+                cap = cv2.VideoCapture(str(c))
+                nn = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+                cap.set(cv2.CAP_PROP_POS_FRAMES, int(nn * 0.5))
+                ok, fr = cap.read()
+                cap.release()
+                if ok:
+                    items[-1]["desc"] = vl_desc.describe_frame(fr)
+                    print(f"       [画面描述] {items[-1]['desc']}")
+            except Exception as e:
+                items[-1]["desc"] = ""
+                print("       [画面描述失败]", e)
 
     # 去重：特征余弦相似度 > 0.92 视为画面高度相似
     dup = []

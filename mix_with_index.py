@@ -46,9 +46,17 @@ def main():
         print(f"[索引] 复用已有 {idx}")
 
     # 自动去重：视觉索引抓出的重复素材只留第一段，用硬链接建精选目录（不复制、不占空间）
+    # 例外：素材目录里放 .no_dedup 文件就跳过去重——信息图卡片这类素材画面本来就相似
+    # （同一套配色+文字排版），CLIP 会误判成重复镜头把关键卡片剔掉，导致 #画面= 找不到文件。
     import os
     import json
     use_dir = clips_dir
+    if (clips_dir / ".no_dedup").exists():
+        print("[自动去重] 目录带 .no_dedup 标记，跳过（信息图卡片按文件名一一对应）")
+        env = os.environ.copy()
+        env["WB_VISION_INDEX"] = str(idx)
+        return subprocess.run([str(PY), str(ROOT / "mix_cut.py"), str(script),
+                               str(clips_dir), mode], cwd=str(ROOT), env=env).returncode
     try:
         data = json.loads(idx.read_text(encoding="utf-8"))
         dups = data.get("duplicates", [])

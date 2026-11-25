@@ -252,10 +252,23 @@ def split_into_cues(aligned, cap, max_lines=2, kw_idx=None):
         i = cut
 
     # ---- 第二步：短尾前并，避免"全覆盖！""方便！"这种短词孤立成条 ----
-    # 合并后允许比 cap 多 2 字（字幕有边距弹性），总比留个 3-4 字孤条好看。
-    if len(blocks) >= 2 and len(blocks[-1]) <= 4 and len(blocks[-2]) + len(blocks[-1]) <= cap + 2:
+    # 单行(max_lines=1)模式：合并后必须 <=cap，否则这一行放不下，
+    # cues 构建的兜底会把溢出的字硬塞回同一行，画面右侧直接裁字。
+    # 多行模式才允许 cap+2 的弹性（多出的字能落到第二行）。
+    merge_cap = cap if max_lines <= 1 else cap + 2
+    if len(blocks) >= 2 and len(blocks[-1]) <= 4 and len(blocks[-2]) + len(blocks[-1]) <= merge_cap:
         blocks[-2] = blocks[-2] + blocks[-1]
         blocks.pop()
+
+    # 保险：任何块若仍超过 cap（关键词块跨界等边界情况），按 cap 再硬切一次。
+    # 保证单行模式下每行都放得下，绝不让字溢出被画面边缘裁掉。
+    fixed = []
+    for b in blocks:
+        while len(b) > cap:
+            fixed.append(b[:cap]); b = b[cap:]
+        if b:
+            fixed.append(b)
+    blocks = fixed
 
     cues = []
     for block in blocks:
@@ -391,10 +404,10 @@ def build_ass(words, line_start, video_w=1280, video_h=720,
     outline = sc["outline"]; shadow = sc["shadow"]; bold = sc.get("bold", -1)
     vertical = video_h > video_w
 
-    # 字号放大：抖音/小红书实践字幕"偏大"。竖屏 ~90、横屏 ~80
-    # （参考区间竖屏80-120/横屏40-60，取偏大端；竖屏留够每行9字保证断句自然，
-    #   长句靠多切字幕解决，不缩字号硬塞）
-    factor = 1.6 if vertical else 1.45
+    # 字号放大：抖音/小红书实践字幕"偏大"。
+    # 竖屏720宽若放大到~89，一行仅容5字，句子被切成一堆碎条且长行溢出被裁；
+    # 降到~70（约占屏宽9.7%）一行7字，断句自然又不溢出，仍是探店大字观感。
+    factor = 1.25 if vertical else 1.45
     max_size = int(sc["size"] * factor)
     min_size = int(sc["min_size"] * factor)
 

@@ -90,6 +90,13 @@ def _clean(text):
 
 def check(path):
     """返回 (passed, report)。passed=False 表示应拦截。"""
+    # 资料解读豁免：用户明确用 #用途=资料解读 声明这是"把资料原文做成讲解视频"，
+    # 里面本来就该讲分润/抽佣/费率，不是宣传片跑偏。普通文案没有这个标记，照常体检。
+    raw_all = Path(path).read_text(encoding="utf-8")
+    if re.search(r"^\s*#用途\s*=\s*资料解读", raw_all, re.M):
+        return True, {"lines": len(load_lines(path)), "reason": "资料解读场景，跳过招商体检",
+                      "strong_hits": [], "dist_hits": [], "exempt": True, "file": Path(path).name}
+
     lines = load_lines(path)
     full = _clean("\n".join(t for _, t in lines))
 

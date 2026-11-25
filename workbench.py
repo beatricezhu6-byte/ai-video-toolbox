@@ -549,6 +549,8 @@ class Handler(BaseHTTPRequestHandler):
                     extra_env[envname] = params[key]
             if "sort_by" in params:
                 extra_env["WB_SORT_BY"] = params["sort_by"]
+            if params.get("orient"):
+                extra_env["WB_ORIENT"] = params["orient"]
             # 文案成片：自动带视觉索引，让没写 #画面= 的文案也能按画面内容配镜头
             # 优先用素材文件夹自己的索引（换素材不失效），没有才退回根目录旧索引
             if kind == "mix":

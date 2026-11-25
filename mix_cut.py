@@ -7,6 +7,7 @@ import sys
 import os
 import re
 import asyncio
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -37,11 +38,14 @@ MELO_NOISE_W = float(_V.get("melo_noise_scale_w", 1.1))
 SUB_STYLE = _cfg.load().get("subtitle", {}).get("style", "karaoke")  # 字幕玩法
 SUB_TEMPLATE = _cfg.load().get("subtitle", {}).get("template", "")    # 成品字幕模板
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"}
-OUT_W, OUT_H = 1280, 720          # 统一输出分辨率（16:9）
+# 横竖屏：默认横屏16:9；WB_ORIENT=vertical 切竖屏9:16（竖屏素材出竖屏片，不变形）
+_ORIENT = os.environ.get("WB_ORIENT", "horizontal").lower()
+VERTICAL = _ORIENT in ("vertical", "v", "竖屏", "竖")
+OUT_W, OUT_H = (720, 1280) if VERTICAL else (1280, 720)
 FPS = 24
 FONT_PATH = r"C:\Windows\Fonts\msyhbd.ttc"   # 微软雅黑粗体
-FONT_SIZE = 62                    # 字号（抖音风偏大）
-SUB_BOTTOM = 68                   # 字幕距底部像素
+FONT_SIZE = 54 if VERTICAL else 62           # 字号（竖屏窄，略缩）
+SUB_BOTTOM = 90 if VERTICAL else 68           # 字幕距底部像素
 STROKE = 6                        # 描边粗细（抖音风粗描边）
 SUB_FADE = 0.35                   # 字幕淡入淡出秒数
 SUB_COLOR = (255, 235, 60, 255)   # 主色：抖音黄
@@ -49,6 +53,37 @@ HL_COLOR = (255, 255, 255, 255)   # 强调色：念到后半句变白（黄字�
 HL_AT = 0.55                      # 从第 55% 时间开始变色
 USE_ASS = True                    # 专业逐字高亮字幕（ASS+libass），需 ffmpeg_libass.exe
 # ====================
+
+
+def strip_silence(audio_path, threshold="-45dB", min_sil=0.08):
+    """裁掉配音首尾静音，让声音贴着画面起点——保证音画同频。
+    TTS 生成的文件开头有前导静音（起音延迟），画面按文件时长切会导致
+    画面先切、声音后响。这里原地重写成去掉首尾静音的版本。
+    返回实际使用的文件路径。"""
+    p = Path(audio_path)
+    if not p.exists():
+        return audio_path
+    try:
+        ff = str(Path(__file__).parent / ".venv" / "Scripts" / "ffmpeg.exe")
+        if not Path(ff).exists():
+            ff = "ffmpeg"
+        tmp_out = str(p.with_name(p.stem + "_ns" + p.suffix))
+        # areverse 两次：把结尾静音也当成开头静音一起裁掉
+        filt = (f"silenceremove=start_periods=1:start_duration={min_sil}:"
+                f"start_threshold={threshold}:detection=peak,"
+                f"areverse,silenceremove=start_periods=1:start_duration={min_sil}:"
+                f"start_threshold={threshold}:detection=peak,areverse")
+        r = subprocess.run([ff, "-y", "-i", str(p), "-af", filt,
+                            "-c:a", "libmp3lame" if p.suffix.lower() == ".mp3" else "pcm_s16le",
+                            tmp_out, "-loglevel", "error"],
+                           capture_output=True, timeout=30)
+        if r.returncode == 0 and os.path.exists(tmp_out) and os.path.getsize(tmp_out) > 1000:
+            os.replace(tmp_out, p)   # 原地覆盖，避免中间文件残留（也不算硬删除）
+        elif os.path.exists(tmp_out):
+            os.remove(tmp_out)
+    except Exception as e:
+        print("       [静音裁剪跳过]", str(e)[:50])
+    return audio_path
 
 
 def tts_line(text, out_audio, voice=None, rate=None, pitch=None, volume=None):
@@ -189,6 +224,7 @@ def main():
     import os as _os
     vpath = _os.environ.get("WB_VISION_INDEX") or None
     vindex = None
+    has_desc = False
     if use_vision or vpath:
         try:
             import vision_match
@@ -196,7 +232,10 @@ def main():
             if not vindex:
                 print("[提示] 没有视觉索引，按画面自动配镜头跳过。请先跑「画面识别建索引」")
             else:
-                print(f"[视觉兜底] 已加载索引（{vindex.get('count')} 段），按画面内容配镜头")
+                # 索引里有 VL 画面描述 -> 用确定性要素匹配（看得懂具体场景）
+                has_desc = any(it.get("desc") for it in vindex.get("items", []))
+                tag = "画面描述语义匹配" if has_desc else "CLIP大类匹配"
+                print(f"[视觉兜底] 已加载索引（{vindex.get('count')} 段），{tag}")
         except Exception as e:
             print("[提示] 视觉兜底不可用:", e)
 
@@ -208,16 +247,21 @@ def main():
         return 1
 
     raw_lines = [l.strip() for l in script_path.read_text(encoding="utf-8").splitlines() if l.strip()]
-    # 首行 #场景= / #玩法= 是配置，不参与配音和字幕（vlog_talk 也这么处理）
+    # 首行 #场景= / #玩法= / #用途= 是配置，不参与配音和字幕（vlog_talk 也这么处理）
+    # #用途=资料解读 只给 qc_script 跳过招商体检用，绝不能被当成一句正文配画面。
     scene_name = None
     style_name = None
-    while raw_lines and (raw_lines[0].startswith("#场景=") or raw_lines[0].startswith("#玩法=")):
-        if raw_lines[0].startswith("#场景="):
-            scene_name = raw_lines[0].split("=", 1)[1].strip()
+    _CONFIG_PREFIX = ("#场景=", "#玩法=", "#用途=")
+    while raw_lines and raw_lines[0].startswith(_CONFIG_PREFIX):
+        head = raw_lines[0]
+        if head.startswith("#场景="):
+            scene_name = head.split("=", 1)[1].strip()
             print(f"字幕场景: {scene_name}")
-        elif raw_lines[0].startswith("#玩法="):
-            style_name = raw_lines[0].split("=", 1)[1].strip()
+        elif head.startswith("#玩法="):
+            style_name = head.split("=", 1)[1].strip()
             print(f"字幕玩法: {style_name}")
+        elif head.startswith("#用途="):
+            print(f"用途标记: {head.split('=', 1)[1].strip()}（跳过招商体检）")
         raw_lines = raw_lines[1:]
     # 画面映射：文案里每段可用 #画面=关键词 指定该段素材（按文件名匹配）。
     # 让字幕和画面按语义一一对应，不靠顺序轮播，也不靠关键词瞎匹配。
@@ -233,6 +277,11 @@ def main():
     for ln in raw_lines:
         if ln.startswith("#画面="):
             pending_shot = ln.split("=", 1)[1].strip()
+            continue
+        # 保险：任何漏在正文里的 #xxx= 配置行都不是台词，跳过。
+        # 否则它会被当成一句正文配音+配画面，导致后面所有句子和画面整体错位一位。
+        if ln.startswith("#") and "=" in ln:
+            print(f"[跳过配置行] {ln[:40]}")
             continue
         if auto_kw_on and "【" not in ln:
             try:
@@ -265,6 +314,7 @@ def main():
                     print(f"   [{i+1}] {lines[i][:18]}... -> {h}")
         except Exception as e:
             print("[自动画面意图不可用]", e)
+    rule_pairs = None   # 预计算在 clips 定义之后做
     if not lines:
         print("[X] 文案是空的")
         return 1
@@ -272,6 +322,20 @@ def main():
     if not clips:
         print("[X] 素材文件夹里没有视频")
         return 1
+
+    # 有画面描述时，预计算确定性要素配对表（文案原句 vs 画面描述，规则算，不让 LLM 发挥）
+    if has_desc and vindex:
+        try:
+            import re as _re, vl_match
+            plain_sents = [_re.sub(r"[【】]", "", ln) for ln in lines]
+            all_names = [c.name for c in clips]
+            rule_pairs = vl_match.match(plain_sents, vindex,
+                                        hints=[auto_hints.get(i, "") for i in range(len(lines))],
+                                        candidate_files=all_names)
+            print(f"[画面描述语义配对] {len(rule_pairs)} 句已配")
+        except Exception as e:
+            print("[画面描述语义配对不可用]", e)
+            rule_pairs = None
 
     print(f"文案 {len(lines)} 段 / 素材 {len(clips)} 段 / 模式 {mode} / 输出 {OUT_W}x{OUT_H}")
     # 临时文件放工具箱内的短英文路径（AppData 临时目录含特殊字符，ffmpeg ass 滤镜会失败）
@@ -293,6 +357,8 @@ def main():
                               voice=VOICE, rate=VOICE_RATE, pitch=VOICE_PITCH)
         if not audio_path:
             continue
+        # 音画同频：裁掉配音首尾静音，声音贴着画面起点，不再"画面先切声音后响"
+        audio_path = strip_silence(audio_path)
 
         # 配画面：只看素材画面，不看文件名。
         # 意图词（#画面= 手写 或 自动推断）只用来选"画面类别"，不拿来匹配文件名——
@@ -301,7 +367,24 @@ def main():
         if not hint and i in auto_hints:
             hint = auto_hints[i]
         idx = None
-        if hint and vindex:
+        # 客户手写了 #画面= 的优先：显式指令 > 自动推断。按文件名子串锁定指定素材，
+        # 不走语义配对（否则会把客户明确指定的画面覆盖掉）。
+        explicit = shot_hints[i] if i < len(shot_hints) else ""
+        if explicit:
+            idx = next((k for k, c in enumerate(clips) if explicit in c.name), None)
+            if idx is not None:
+                print(f"       [画面·客户指定] {explicit} -> {clips[idx].name}")
+            else:
+                print(f"       [画面·指定未找到] {explicit}，退回自动配对")
+        # 没手写画面时，用画面描述语义配对（确定性规则，看得懂具体场景）
+        if idx is None and not explicit and rule_pairs and i < len(rule_pairs) and rule_pairs[i][0]:
+            picked, ps = rule_pairs[i]
+            idx = next((k for k, c in enumerate(clips) if c.name == picked), None)
+            if idx is not None:
+                reason = next((it.get("desc", "")[:30] for it in vindex.get("items", [])
+                               if it["file"] == picked), "")
+                print(f"       [画面匹配·语义] {plain} -> {picked}（{reason}，{ps}分）")
+        if idx is None and hint and vindex:
             try:
                 import vision_match
                 used_names = [clips[k].name for k in used]
@@ -312,7 +395,7 @@ def main():
                     if idx is not None:
                         cn = next((it.get("category_cn", "") for it in vindex.get("items", [])
                                    if it["file"] == picked), "")
-                        print(f"       [画面匹配] {hint} -> {picked}（识别为: {cn}）")
+                        print(f"       [画面匹配·CLIP] {hint} -> {picked}（识别为: {cn}）")
             except Exception as e:
                 print("       [画面匹配失败]", e)
         if idx is None:
@@ -376,13 +459,18 @@ def main():
             burned = tmp / f"burned{i}.mp4"
             v.write_videofile(str(raw), fps=FPS, codec="libx264", audio=False,
                               logger=None)
+            # 音画同频关键：烧录/编码后的片段时长必须与配音 dur 精确一致。
+            # ffmpeg 按 24fps 帧对齐，重编码后每段会比 dur 多 0.01~0.04s，
+            # 直接拼接会让画面切点逐句往后漂（实测第7句晚0.23s），声音却准——就是"音画不同步"。
+            # 这里把每段强制截到 dur，保证画面时间轴 = 音频时间轴。
             if NO_SUB_VER:
-                clean_parts.append(VideoFileClip(str(raw)))   # 无字幕原画
+                clean_parts.append(VideoFileClip(str(raw)).subclip(0, dur))   # 无字幕原画
             try:
                 ass_render.burn(str(raw), audio_path, line, 0, str(burned),
+                                video_w=OUT_W, video_h=OUT_H,
                                 scene_name=scene_name, style=SUB_STYLE,
                                 template=SUB_TEMPLATE)
-                final_part = VideoFileClip(str(burned))
+                final_part = VideoFileClip(str(burned)).subclip(0, dur)
                 video_parts.append(final_part)
             except Exception as e:
                 print(f"  [ASS烧录失败，回退普通字幕] {str(e)[:60]}")
