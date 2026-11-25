@@ -45,3 +45,13 @@ _tts/*.zip
 
 # 汇报页（每周新建，不进仓库；本地保留）
 *汇报*.html
+
+# 测试生成的拼接清单（含本机绝对路径，不入库）
+_tts/_concat.txt
+_tts/_passion_concat.txt
+
+# 旧截图 / 历史文案草稿（不对外）
+assets/real_*.jpg
+assets/real_码牌叠加成片.png
+mixcut/script_备份*.txt
+mixcut/script_探店vlog.txt
