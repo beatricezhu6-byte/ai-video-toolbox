@@ -400,6 +400,9 @@ class Handler(BaseHTTPRequestHandler):
             q = parse_qs(u.query)
             name = q.get("name", [None])[0]
             self._json(project_log.for_archive(name) if name else project_log.read_all())
+        elif path == "/api/assetlib":
+            import assetlib
+            self._json(assetlib.summary())
         elif path == "/api/golden":
             self._json(golden_status())
         elif path == "/api/edl":

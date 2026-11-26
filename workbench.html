@@ -69,6 +69,28 @@ summary::-webkit-details-marker{color:var(--accent)}
 .clip-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .chip{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:5px 10px;font-size:12px;color:var(--ink2)}
 .empty{color:var(--ink3);font-size:12px;padding:14px 0}
+/* 素材库 */
+.libstats{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.libstat{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 14px;font-size:12px;color:var(--ink2)}
+.libstat b{color:var(--accent);font-size:15px;margin-right:4px}
+.libfilters{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.libfilters select{width:auto;min-width:150px}
+.libfolder{border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px;background:var(--panel2)}
+.libfolder>h3{font-size:13px;color:var(--ink);margin-bottom:10px;font-weight:600}
+.libfolder>h3 small{color:var(--ink3);font-weight:400;margin-left:8px}
+.libclips{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
+.libclip{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:9px 11px;font-size:12px}
+.libclip .f{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.libclip .t{color:var(--ink3);margin-top:3px;font-size:11px}
+.libclip .tags{margin-top:5px;display:flex;gap:5px;flex-wrap:wrap}
+.libclip .tag{background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:1px 7px;font-size:11px;color:var(--accent)}
+.libclip .tag.dup{color:var(--err);border-color:var(--err)}
+.libclip .tag.used{color:var(--ok);border-color:var(--ok)}
+.tl{border-left:2px solid var(--line);padding-left:16px;margin-top:10px}
+.tlrow{position:relative;padding:0 0 14px;font-size:12px;color:var(--ink2)}
+.tlrow:before{content:"";position:absolute;left:-21px;top:6px;width:7px;height:7px;border-radius:50%;background:var(--accent-d)}
+.tlrow b{color:var(--ink);font-weight:600}
+.tlrow .m{color:var(--ink3)}
 </style>
 </head>
 <body>
@@ -84,6 +106,7 @@ summary::-webkit-details-marker{color:var(--accent)}
   <button class="tab" data-p="mix">文案成片</button>
   <button class="tab" data-p="tools">剪辑工具</button>
   <button class="tab" data-p="lib">成片库</button>
+  <button class="tab" data-p="assetlib">素材库</button>
 </div>
 
 <!-- 新手模式 -->
@@ -375,6 +398,30 @@ summary::-webkit-details-marker{color:var(--accent)}
   </div>
 </div>
 
+<!-- 素材库 -->
+<div class="page" id="assetlib">
+  <div class="card">
+    <h2>素材总览</h2>
+    <div class="hint">所有素材集中在这里，不用翻文件夹。画面标签由本机识别生成；重复是被判为画面雷同的片段；被用是这段素材出现在哪几条片里。</div>
+    <div id="libStats" class="libstats"></div>
+    <div class="libfilters">
+      <select id="libTag" onchange="renderAssetLib()"><option value="">全部画面</option></select>
+      <select id="libView" onchange="renderAssetLib()">
+        <option value="all">全部素材</option>
+        <option value="dup">只看重复</option>
+        <option value="used">只看被用过</option>
+      </select>
+      <button class="ghost" onclick="loadAssetLib()">刷新素材库</button>
+    </div>
+    <div id="libFolders"></div>
+  </div>
+  <div class="card">
+    <h2>项目时间线</h2>
+    <div class="hint">每条片用了哪个素材夹、什么任务、哪天出的、镜头表在不在，一条线看清，方便复用。</div>
+    <div id="libTimeline" class="tl"></div>
+  </div>
+</div>
+
 </div>
 <script>
 const $=id=>document.getElementById(id);
@@ -382,7 +429,56 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); $(t.dataset.p).classList.add('on');
+  if(t.dataset.p==='assetlib')loadAssetLib();
 });
+let LIB=null;
+async function loadAssetLib(){
+  try{
+    LIB=await (await fetch('/api/assetlib')).json();
+  }catch(e){$('libFolders').innerHTML='<div class="empty">读取素材库失败：'+e+'</div>';return;}
+  const s=LIB.stats;
+  $('libStats').innerHTML=[
+    ['素材夹',s.folders],['素材',s.clips],['已识别画面',s.indexed],
+    ['疑似重复',s.dups],['被用过',s.used],['出片记录',s.projects]
+  ].map(x=>`<div class="libstat"><b>${x[1]}</b>${x[0]}</div>`).join('');
+  const tags=[...new Set(LIB.folders.flatMap(f=>f.clips.map(c=>c.tag)).filter(t=>t&&t!=='未识别'))].sort();
+  const sel=$('libTag'); const keep=sel.value;
+  sel.innerHTML='<option value="">全部画面</option>'+tags.map(t=>`<option value="${t}">${t}</option>`).join('');
+  sel.value=keep;
+  renderAssetLib();
+  $('libTimeline').innerHTML=LIB.timeline.length?LIB.timeline.map(r=>`
+    <div class="tlrow"><b>${r.time}</b> · ${r.task||'—'}${r.brand?' · '+r.brand:''}<br>
+      <span class="m">${r.archive||'—'} · 素材夹 ${r.folder||'—'} · 镜头表 ${r.shots?'已归档':'无'}${r.topic?' · 主题 '+r.topic:''}</span>
+    </div>`).join(''):'<div class="empty">还没有出片记录</div>';
+}
+function renderAssetLib(){
+  if(!LIB)return;
+  const tag=$('libTag').value, view=$('libView').value;
+  let shown=0;
+  const html=LIB.folders.map(f=>{
+    const clips=f.clips.filter(c=>{
+      if(tag&&c.tag!==tag)return false;
+      if(view==='dup'&&!c.dup)return false;
+      if(view==='used'&&!c.used.length)return false;
+      return true;
+    });
+    if(!clips.length)return '';
+    shown+=clips.length;
+    const rows=clips.map(c=>`
+      <div class="libclip">
+        <div class="f" title="${c.file}">${c.file} · ${c.mb}MB</div>
+        <div class="t">${c.desc?c.desc.slice(0,42):(c.tag==='未识别'?'未建画面索引':'')}</div>
+        <div class="tags">
+          <span class="tag">${c.tag}</span>
+          ${c.dup?'<span class="tag dup">重复</span>':''}
+          ${c.used.length?`<span class="tag used">被用 ${c.used.length}</span>`:''}
+        </div>
+        ${c.used.length?`<div class="t" title="${c.used.join('、')}">用于：${c.used.slice(0,2).join('、')}${c.used.length>2?' 等':''}</div>`:''}
+      </div>`).join('');
+    return `<div class="libfolder"><h3>${f.name}<small>${clips.length} 段${f.indexed?' · 已识别画面':' · 未建索引'}</small></h3><div class="libclips">${rows}</div></div>`;
+  }).filter(Boolean).join('');
+  $('libFolders').innerHTML=html||`<div class="empty">没有符合条件的素材（当前筛出 ${shown} 段）</div>`;
+}
 const logIds={oneclick:'elog',vlog_v:'vloglog',vlog_h:'vloglog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vloglog',edl_make:'vloglog',edl_render_v:'vloglog',edl_render_h:'vloglog',filler:'tlog',qc:'tlog',qc_look:'tlog',qc_pair:'tlog',qc_script:'tlog',shots:'tlog',publish:'vloglog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
 const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',qc_pair:'tstat',qc_script:'tstat',shots:'tstat',publish:'vstat'};
 let curKind='vlog_v';
