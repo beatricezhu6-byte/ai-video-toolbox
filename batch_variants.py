@@ -7,6 +7,7 @@
 用法: python batch_variants.py <clips_dir> [n]
 """
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -54,6 +55,8 @@ def main():
 
     print(f"[批量出片] 素材夹 {clips.name} · {n} 个版本 · 字幕模板轮换", flush=True)
     made = []
+    # 配音缓存：第 1 版生成后存起来，后续版复用，保证各版只有字幕不同
+    voice_cache = ROOT / "_tmp" / "batch_voice_cache"
     try:
         for i, tpl in enumerate(TEMPLATES[:n], 1):
             print(f"\n===== 第 {i}/{n} 版 · 字幕风格「{tpl}」 =====", flush=True)
@@ -61,8 +64,34 @@ def main():
             import config_store
             config_store.save({"subtitle": {"template": tpl}}, merge=True)
 
+            env = os.environ.copy()
+            if i == 1:
+                # 第一版：正常生成配音，跑完存进缓存
+                if voice_cache.exists():
+                    shutil.rmtree(voice_cache)
+            else:
+                # 后续版：还原缓存配音，让 mix_cut 复用（不再重新合成）
+                dst_tmp = ROOT / "_tmp"
+                cached_wavs = sorted(voice_cache.glob("a*.wav"))
+                for wav in cached_wavs:
+                    shutil.copy2(wav, str(dst_tmp / wav.name))
+                env["WB_VOICE_REUSE"] = "1"
+                print(f"[配音] 复用第一版 {len(cached_wavs)} 段配音（各版画面/声音完全一致）", flush=True)
+
             r = subprocess.run([str(PY), str(ROOT / "mix_with_index.py"),
-                                str(SCRIPT), str(clips), "shunxu"], cwd=str(ROOT))
+                                str(SCRIPT), str(clips), "shunxu"], cwd=str(ROOT), env=env)
+            if i == 1 and r.returncode == 0:
+                # 只缓存本次文案的配音（a0~a{句数-1}.wav），不混进旧文案残留
+                nlines = len([l for l in SCRIPT.read_text(encoding="utf-8").splitlines()
+                              if l.strip() and not l.strip().startswith("#")])
+                voice_cache.mkdir(parents=True, exist_ok=True)
+                kept = 0
+                for k in range(nlines):
+                    wav = ROOT / "_tmp" / f"a{k}.wav"
+                    if wav.is_file():
+                        shutil.copy2(wav, str(voice_cache / wav.name))
+                        kept += 1
+                print(f"[配音缓存] 已存 {kept}/{nlines} 段", flush=True)
             if r.returncode != 0 or not FINAL.exists():
                 print(f"[跳过] 第 {i} 版出片失败（返回码 {r.returncode}），继续下一版", flush=True)
                 continue

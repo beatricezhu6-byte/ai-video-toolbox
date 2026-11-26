@@ -63,6 +63,9 @@ def strip_silence(audio_path, threshold="-45dB", min_sil=0.08):
     p = Path(audio_path)
     if not p.exists():
         return audio_path
+    # 批量复用模式：配音已是第一版裁过静音的成品，重复裁剪会改变时长，直接跳过
+    if os.environ.get("WB_VOICE_REUSE") == "1":
+        return audio_path
     try:
         ff = str(Path(__file__).parent / ".venv" / "Scripts" / "ffmpeg.exe")
         if not Path(ff).exists():
@@ -91,6 +94,12 @@ def tts_line(text, out_audio, voice=None, rate=None, pitch=None, volume=None):
     voice 指定音色；rate/pitch/volume 调自然度（如 rate='-8%'、pitch='-2Hz'）。
     不传则用默认值，保持原调用不变。返回实际音频路径，失败返回 None。"""
     import time
+    # 批量出多版：后续版本复用第一版的配音，保证只有字幕不同、画面配音完全一致。
+    # MeloTTS 每次合成有随机性（noise），同一句两次合成时长不同，会导致各版时长/画面切点都漂移。
+    if os.environ.get("WB_VOICE_REUSE") == "1":
+        cached = str(Path(out_audio).with_suffix(".wav"))
+        if Path(cached).is_file() and Path(cached).stat().st_size > 1000:
+            return cached
     # 本地 MeloTTS 引擎：更自然、离线；输出 wav（改后缀）
     if VOICE_ENGINE == "melo":
         import melo_tts
