@@ -70,11 +70,6 @@ summary::-webkit-details-marker{color:var(--accent)}
 .chip{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:5px 10px;font-size:12px;color:var(--ink2)}
 .empty{color:var(--ink3);font-size:12px;padding:14px 0}
 /* 素材库 */
-.libstats{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
-.libstat{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 14px;font-size:12px;color:var(--ink2)}
-.libstat b{color:var(--accent);font-size:15px;margin-right:4px}
-.libfilters{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
-.libfilters select{width:auto;min-width:150px}
 .libfolder{border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px;background:var(--panel2)}
 .libfolder>h3{font-size:13px;color:var(--ink);margin-bottom:10px;font-weight:600}
 .libfolder>h3 small{color:var(--ink3);font-weight:400;margin-left:8px}
@@ -402,17 +397,8 @@ summary::-webkit-details-marker{color:var(--accent)}
 <div class="page" id="assetlib">
   <div class="card">
     <h2>素材总览</h2>
-    <div class="hint">所有素材集中在这里，不用翻文件夹。画面标签由本机识别生成；重复是被判为画面雷同的片段；被用是这段素材出现在哪几条片里。</div>
-    <div id="libStats" class="libstats"></div>
-    <div class="libfilters">
-      <select id="libTag" onchange="renderAssetLib()"><option value="">全部画面</option></select>
-      <select id="libView" onchange="renderAssetLib()">
-        <option value="all">全部素材</option>
-        <option value="dup">只看重复</option>
-        <option value="used">只看被用过</option>
-      </select>
-      <button class="ghost" onclick="loadAssetLib()">刷新素材库</button>
-    </div>
+    <div class="hint">素材集中在这里，不用翻文件夹。红字是画面雷同的片段，绿字是已经用过的。</div>
+    <div id="libStats" class="note" style="margin:0 0 14px"></div>
     <div id="libFolders"></div>
   </div>
   <div class="card">
@@ -437,47 +423,27 @@ async function loadAssetLib(){
     LIB=await (await fetch('/api/assetlib')).json();
   }catch(e){$('libFolders').innerHTML='<div class="empty">读取素材库失败：'+e+'</div>';return;}
   const s=LIB.stats;
-  $('libStats').innerHTML=[
-    ['素材夹',s.folders],['素材',s.clips],['已识别画面',s.indexed],
-    ['疑似重复',s.dups],['被用过',s.used],['出片记录',s.projects]
-  ].map(x=>`<div class="libstat"><b>${x[1]}</b>${x[0]}</div>`).join('');
-  const tags=[...new Set(LIB.folders.flatMap(f=>f.clips.map(c=>c.tag)).filter(t=>t&&t!=='未识别'))].sort();
-  const sel=$('libTag'); const keep=sel.value;
-  sel.innerHTML='<option value="">全部画面</option>'+tags.map(t=>`<option value="${t}">${t}</option>`).join('');
-  sel.value=keep;
+  $('libStats').textContent=`共 ${s.clips} 段素材、${s.dups} 段疑似重复、${s.used} 段已用过、${s.projects} 条出片记录。`;
   renderAssetLib();
   $('libTimeline').innerHTML=LIB.timeline.length?LIB.timeline.map(r=>`
-    <div class="tlrow"><b>${r.time}</b> · ${r.task||'—'}${r.brand?' · '+r.brand:''}<br>
-      <span class="m">${r.archive||'—'} · 素材夹 ${r.folder||'—'} · 镜头表 ${r.shots?'已归档':'无'}${r.topic?' · 主题 '+r.topic:''}</span>
-    </div>`).join(''):'<div class="empty">还没有出片记录</div>';
+    <div class="tlrow"><b>${r.time}</b>　${r.archive||'—'}　<span class="m">${r.folder||''}</span></div>
+  `).join(''):'<div class="empty">还没有出片记录</div>';
 }
 function renderAssetLib(){
   if(!LIB)return;
-  const tag=$('libTag').value, view=$('libView').value;
-  let shown=0;
   const html=LIB.folders.map(f=>{
-    const clips=f.clips.filter(c=>{
-      if(tag&&c.tag!==tag)return false;
-      if(view==='dup'&&!c.dup)return false;
-      if(view==='used'&&!c.used.length)return false;
-      return true;
-    });
-    if(!clips.length)return '';
-    shown+=clips.length;
-    const rows=clips.map(c=>`
+    const rows=f.clips.map(c=>`
       <div class="libclip">
-        <div class="f" title="${c.file}">${c.file} · ${c.mb}MB</div>
-        <div class="t">${c.desc?c.desc.slice(0,42):(c.tag==='未识别'?'未建画面索引':'')}</div>
+        <div class="f">${c.file} · ${c.mb}MB</div>
         <div class="tags">
           <span class="tag">${c.tag}</span>
           ${c.dup?'<span class="tag dup">重复</span>':''}
-          ${c.used.length?`<span class="tag used">被用 ${c.used.length}</span>`:''}
+          ${c.used.length?`<span class="tag used">用过 ${c.used.length}</span>`:''}
         </div>
-        ${c.used.length?`<div class="t" title="${c.used.join('、')}">用于：${c.used.slice(0,2).join('、')}${c.used.length>2?' 等':''}</div>`:''}
       </div>`).join('');
-    return `<div class="libfolder"><h3>${f.name}<small>${clips.length} 段${f.indexed?' · 已识别画面':' · 未建索引'}</small></h3><div class="libclips">${rows}</div></div>`;
-  }).filter(Boolean).join('');
-  $('libFolders').innerHTML=html||`<div class="empty">没有符合条件的素材（当前筛出 ${shown} 段）</div>`;
+    return `<div class="libfolder"><h3>${f.name}<small>${f.clips.length} 段</small></h3><div class="libclips">${rows}</div></div>`;
+  }).join('');
+  $('libFolders').innerHTML=html||'<div class="empty">还没有素材</div>';
 }
 const logIds={oneclick:'elog',vlog_v:'vloglog',vlog_h:'vloglog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vloglog',edl_make:'vloglog',edl_render_v:'vloglog',edl_render_h:'vloglog',filler:'tlog',qc:'tlog',qc_look:'tlog',qc_pair:'tlog',qc_script:'tlog',shots:'tlog',publish:'vloglog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
 const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',qc_pair:'tstat',qc_script:'tstat',shots:'tstat',publish:'vstat'};
