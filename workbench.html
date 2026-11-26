@@ -261,8 +261,9 @@ summary::-webkit-details-marker{color:var(--accent)}
         <div class="actions">
           <button onclick="saveScript()">保存文案</button>
           <button onclick="runMix()">开始生成</button>
+          <button class="ghost" onclick="runBatch()">批量出多版</button>
         </div>
-        <div class="note">音色/语速设置保存在 settings.json，真人视频解说(vlog_talk.py)也用同一份。配音优先在线音色，波动时自动切本地语音。</div>
+        <div class="note">「批量出多版」用同一份文案和素材，一次出 3 个不同字幕风格的版本，到成片库挑一版。音色/语速设置保存在 settings.json。</div>
       </div>
     </div>
     <div class="card">
@@ -445,8 +446,8 @@ function renderAssetLib(){
   }).join('');
   $('libFolders').innerHTML=html||'<div class="empty">还没有素材</div>';
 }
-const logIds={oneclick:'elog',vlog_v:'vloglog',vlog_h:'vloglog',mix:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vloglog',edl_make:'vloglog',edl_render_v:'vloglog',edl_render_h:'vloglog',filler:'tlog',qc:'tlog',qc_look:'tlog',qc_pair:'tlog',qc_script:'tlog',shots:'tlog',publish:'vloglog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
-const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',qc_pair:'tstat',qc_script:'tstat',shots:'tstat',publish:'vstat'};
+const logIds={oneclick:'elog',vlog_v:'vloglog',vlog_h:'vloglog',mix:'mlog',batch:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vloglog',edl_make:'vloglog',edl_render_v:'vloglog',edl_render_h:'vloglog',filler:'tlog',qc:'tlog',qc_look:'tlog',qc_pair:'tlog',qc_script:'tlog',shots:'tlog',publish:'vloglog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
+const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',batch:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',qc_pair:'tstat',qc_script:'tstat',shots:'tstat',publish:'vstat'};
 let curKind='vlog_v';
 let _lastDoneTask=null;   // 任务完成只处理一次（显示存疑图/刷新成片库），别每秒重复
 const VOICES=[
@@ -510,6 +511,7 @@ function runVlog(){
   });
 }
 function runMix(){ run('mix',{scene:$('mscene').value,style:$('mstyle').value,folder:$('mfolder').value.trim()||'mixcut/clips'}); }
+function runBatch(){ run('batch',{folder:$('mfolder').value.trim()||'vlog/clips'}); }
 function runWriter(){ run('writer'); }
 function runAuto(resume){
   const body={kind:'auto_vlog',folder:$('afolder').value.trim()||'vlog/clips',

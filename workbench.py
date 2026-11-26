@@ -518,6 +518,8 @@ class Handler(BaseHTTPRequestHandler):
                 "vision": [str(PY), "vision_index.py",
                            data.get("folder", "vlog/clips"), "--rebuild"],
                 "oneclick": [str(PY), "one_click.py", str(ROOT / "投料口")],
+                "batch": [str(PY), "batch_variants.py",
+                          str(ROOT / (data.get("folder") or _p.get("folder") or "vlog/clips"))],
             }
             if kind not in cmds:
                 self._json({"ok": False, "msg": "未知任务"}, 400)
@@ -537,7 +539,7 @@ class Handler(BaseHTTPRequestHandler):
                 "writer": "本地AI写文案", "auto_vlog": "一条龙·AI文案竖屏成片",
                 "edl_make": "生成决策表", "edl_render_v": "VLOG 竖屏成片", "edl_render_h": "VLOG 横屏成片",
                 "filler": "去填充词/重复镜头", "qc": "技术体检QC", "qc_look": "观感体检QC", "qc_pair": "画面对配自检", "qc_script": "文案定位体检", "shots": "镜头摘要集锦",
-                "publish": "发布素材包", "vlog_sub": "VLOG分段字幕",
+                "publish": "发布素材包", "vlog_sub": "VLOG分段字幕", "batch": "批量出多版",
                 "placard": "聚合码牌叠加", "vision": "画面识别建索引",
                 "oneclick": "新手一键出片",
             }
