@@ -32,6 +32,12 @@ state = {
 state_lock = threading.Lock()
 _md5_cache = {}   # list_outputs 的 md5 缓存，按 (路径,大小,mtime) 命中，避免每次全库扫
 _current_proc = {"p": None, "stop": False}   # 当前子进程 & 用户点停止的标志
+# 任务队列：所有任务入队，worker 串行取出来跑——天然不并发，run_task 内部逻辑不动。
+task_queue = []          # 待执行 [{id,cmd,name,env,context}]
+queue_lock = threading.Lock()
+task_history = []        # 最近 30 个已完成任务快照，供「任务列表回看」
+_task_seq = [0]          # 自增任务 id
+_queue_halt = [False]    # 点「停止」后置 True，worker 跳过队列里所有剩余任务；新任务入队时解除
 
 
 def log(line):
@@ -256,6 +262,72 @@ def run_task(cmd, task_name, extra_env=None, context=None):
             state["running"] = False
 
 
+# ============ 任务队列 ============
+# 保留 run_task 原样（死锁/停止/归档修复都在里面），只在它外面包一层串行 worker。
+def enqueue(cmd, task_name, extra_env=None, context=None):
+    """把任务放进队列，返回任务 id。worker 会按顺序一个一个跑。"""
+    with queue_lock:
+        _task_seq[0] += 1
+        tid = _task_seq[0]
+        task_queue.append({"id": tid, "cmd": cmd, "name": task_name,
+                           "env": extra_env, "context": context})
+        _queue_halt[0] = False   # 有新任务进来，解除之前「停止」的拦截
+    return tid
+
+
+def queue_snapshot():
+    """给前端看：当前任务 + 排队中的任务 + 历史。全在锁内拷快照，锁外不用。"""
+    with queue_lock:
+        queued = [{"id": t["id"], "name": t["name"]} for t in list(task_queue)]
+    with state_lock:
+        cur = {"id": state.get("cur_id"), "name": state["task"],
+               "running": state["running"], "result": state["result"]} if state["running"] else None
+        hist = list(task_history[-30:])
+    return {"current": cur, "queued": queued, "history": hist}
+
+
+def queue_worker():
+    """后台守护线程：从队列取任务，串行跑。一次只跑一个，绝不并发。"""
+    while True:
+        with queue_lock:
+            if _queue_halt[0]:
+                # 用户点了停止：队列里的剩余任务全部作废，不跑
+                task_queue.clear()
+                task = None
+            elif not task_queue:
+                task = None
+            else:
+                task = task_queue.pop(0)
+        if task is None:
+            time.sleep(0.3)
+            continue
+        # 双重检查：pop 之后到真正开跑之间，用户可能刚好点了停止。
+        # 只在上层检查不够——那个窗口里 task 已经被取出，队列里看不到它了。
+        with queue_lock:
+            if _queue_halt[0]:
+                continue
+        with state_lock:
+            state["cur_id"] = task["id"]
+        run_task(task["cmd"], task["name"], task["env"], task["context"])
+        # 一个任务跑完，记一条历史快照（供列表回看）
+        with state_lock:
+            snap = {
+                "id": task["id"], "name": task["name"],
+                "result": state["result"], "archive": state["archive"],
+                "error_class": (state["last"] or {}).get("error_class"),
+                "error_msg": (state["last"] or {}).get("error_msg"),
+                "time": time.strftime("%H:%M:%S"),
+            }
+        with queue_lock:
+            task_history.append(snap)
+            if len(task_history) > 30:
+                task_history.pop(0)
+
+
+def start_queue_worker():
+    threading.Thread(target=queue_worker, name="queue-worker", daemon=True).start()
+
+
 def golden_path():
     return ROOT / "golden" / "standard.mp4"
 
@@ -430,6 +502,46 @@ def list_outputs():
     return sorted(out, key=lambda x: x.get("ts", 0), reverse=True)
 
 
+def thumb_for(name):
+    """给成片抽一张首帧缩略图，缓存到 vlog/_tmp/thumbs/。
+    缓存名带 mtime，片换了自动重抽；只抽一次，之后直接发缓存图。
+    返回 (路径, 错误)；缺 ffmpeg 或抽帧失败返回错误让前端优雅降级。"""
+    # name 形如 "20261126_xxx.mp4" 或 "script_final.mp4 (最新)"
+    base = name.replace(" (最新)", "")
+    # 在 projects/ 和两个当前目录里找这个文件（白名单式，拒绝 .. 和分隔符）
+    if "/" in base or "\\" in base or ".." in base:
+        return None, "文件名不合法"
+    src = None
+    for d in (ROOT / "projects", ROOT / "vlog", ROOT / "mixcut"):
+        p = d / base
+        if p.is_file():
+            src = p
+            break
+    if src is None:
+        return None, "找不到成片"
+    cache_dir = ROOT / "vlog" / "_tmp" / "thumbs"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    st = src.stat()
+    import hashlib
+    key = hashlib.md5((base + "|" + str(int(st.st_mtime)) + "|" + str(st.st_size)).encode()).hexdigest()[:16]
+    out = cache_dir / (key + ".jpg")
+    if out.is_file() and out.stat().st_size > 1000:
+        return out, None
+    ff = ROOT / "ffmpeg_libass.exe"
+    if not ff.exists():
+        return None, "缺 ffmpeg"
+    try:
+        r = subprocess.run(
+            [str(ff), "-y", "-ss", "1", "-i", str(src), "-frames:v", "1",
+             "-vf", "scale=320:-2", "-q:v", "5", str(out)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        if r.returncode != 0 or not out.exists() or out.stat().st_size < 1000:
+            return None, "抽帧失败"
+        return out, None
+    except Exception as e:
+        return None, str(e)[:40]
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -529,6 +641,15 @@ class Handler(BaseHTTPRequestHandler):
                     "stamp": state["start"],
                 }
             self._json(snap)
+        elif path == "/api/queue":
+            self._json(queue_snapshot())
+        elif path == "/api/thumb":
+            name = parse_qs(u.query).get("name", [""])[0]
+            img, err = thumb_for(name)
+            if img is None:
+                self.send_error(404)
+                return
+            self._file(img, "image/jpeg")
         elif path == "/api/clips":
             q = parse_qs(u.query)
             folder = q.get("folder", ["vlog/clips"])[0]
@@ -727,9 +848,10 @@ class Handler(BaseHTTPRequestHandler):
             context = {"folder": data.get("folder") or _p.get("folder"),
                        "topic": data.get("topic") or _p.get("topic"),
                        "params": _p or None}
-            threading.Thread(target=run_task,
-                             args=(cmds[kind], names[kind], extra_env, context), daemon=True).start()
-            self._json({"ok": True})
+            tid = enqueue(cmds[kind], names[kind], extra_env, context)
+            with queue_lock:
+                ahead = len(task_queue) - 1
+            self._json({"ok": True, "id": tid, "queued": ahead})
         elif path == "/api/stop":
             # 用户点"停止"：标记并终止当前子进程。子进程被杀后 run_task 会走失败分支，
             # 因结果不是 ok 且产物未重写，不会归档半成品。
@@ -741,6 +863,13 @@ class Handler(BaseHTTPRequestHandler):
             if not running or p is None:
                 self._json({"ok": False, "msg": "当前没有正在运行的任务"}, 400)
                 return
+            # 关键顺序：先清队列 + 置 halt，再杀进程。
+            # 若先杀进程，run_task 会立刻返回、worker 抢在 halt 前 pop 出下一个任务开跑，
+            # 造成"点了停止，队列里的任务却偷偷跑了"。halt 必须在杀进程前就位。
+            with queue_lock:
+                dropped = len(task_queue)
+                task_queue.clear()
+                _queue_halt[0] = True
             try:
                 # 必须杀整棵进程树：脚本会再起 ffmpeg/python 子进程，它们继承了 stdout 管道。
                 # 只 terminate 主进程，管道不关，run_task 会卡在 for line in p.stdout。
@@ -750,11 +879,18 @@ class Handler(BaseHTTPRequestHandler):
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
                 else:
                     p.terminate()
-                log("[停止] 用户中止任务，不归档半成品")
-                self._json({"ok": True})
+                log("[停止] 用户中止任务，不归档半成品" + (f"，已清空排队的 {dropped} 个任务" if dropped else ""))
+                self._json({"ok": True, "dropped": dropped})
             except Exception as e:
                 self._json({"ok": False, "msg": str(e)}, 400)
             return
+        elif path == "/api/queue/clear":
+            # 只清空排队中的任务，不打断正在跑的当前任务
+            with queue_lock:
+                dropped = len(task_queue)
+                task_queue.clear()
+            log(f"[队列] 已清空排队的 {dropped} 个任务")
+            self._json({"ok": True, "dropped": dropped})
         elif path == "/api/retry":
             last = state["last"]
             if not last or last.get("ok") or last.get("error_class") != "retryable":
@@ -764,10 +900,7 @@ class Handler(BaseHTTPRequestHandler):
             if state["running"]:
                 self._json({"ok": False, "msg": "有任务正在运行"}, 400)
                 return
-            threading.Thread(target=run_task,
-                             args=(last["cmd"], last["name"], last.get("env"),
-                                   last.get("context")),
-                             daemon=True).start()
+            enqueue(last["cmd"], last["name"], last.get("env"), last.get("context"))
             self._json({"ok": True})
         elif path == "/api/golden/set":
             ok, msg = set_golden(data.get("name", ""))
@@ -844,6 +977,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     print(f"工作台已启动: http://{HOST}:{PORT}")
     print("按 Ctrl+C 停止")
+    start_queue_worker()
     try:
         ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
     except KeyboardInterrupt:

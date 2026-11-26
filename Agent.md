@@ -135,6 +135,8 @@
 - **停止任务必须杀整棵进程树，不是只 terminate 主进程。** 脚本会再起 ffmpeg/python 子进程并继承 stdout 管道，只杀主进程时 `for line in p.stdout` 收不到 EOF、run_task 卡住、running 永远 True。Windows 用 `taskkill /PID <pid> /T /F`（非 Windows 用 terminate）。停止后确认 running=False、result=fail、archive=None、日志有「不归档」，且服务能连续响应。
 - **前后端任务映射必须由同一份英文 kind 驱动。** logIds/statIds/archive_map/names 手工维护四份中文映射必然漂移（publish 落到错日志框、中文名查不到 badge）。统一注册表按 kind 查；用时在任务完成时冻结，别让"已归档 用时"一直涨。
 - **本地 HTTP 服务也要防 CSRF 和路径穿越。** POST 只收 `application/json` + 校验 Host；rename/delete 先 resolve 确认仍在 projects 内、拒绝 `..` 和分隔符；openfolder 走白名单。前端拼文件名先 `JSON.stringify` 再 HTML 转义，别用单引号套 onclick——含引号的名字会提前闭合 JS 或执行脚本。
+- **任务队列：停止必须先清队列+置 halt，再杀进程。** worker 串行从 `task_queue` 取任务跑（run_task 不动）。点停止时若先 taskkill，run_task 立刻返回、worker 会抢在 halt 前 pop 出队列里下一个任务开跑——点了停止却偷偷跑。正确顺序：`with queue_lock` 清队列 + `_queue_halt=True` → 再 taskkill；worker 在 pop 前和 pop 后各查一次 halt；新任务 enqueue 时解除 halt。实测标准：停止后当前任务 result=fail、队列空、历史只增 1、task 仍是停的那个。
+- **成片库预览用缩略图，别用 `<video preload=metadata>`。** 每张卡挂 video 会触发全片传输，片多了拖垮页面。`/api/thumb?name=` 用 ffmpeg 抽第 1 帧缩到 320 宽，缓存到 `vlog/_tmp/thumbs/`，缓存名带 mtime+size 保证片换了自动重抽；前端 `<img loading=lazy>` + 点击才播放。抽帧要判 returncode 和文件大小，缺 ffmpeg 时优雅降级不报错。
 - **VLOG 多段原声只取 `final_video.audio`。** 各段 `p.audio` 的 start 都是 0，直接 CompositeAudioClip 会把多段原声全叠在 0 秒、播过最长单段就静音。受控 440/880Hz 验证：前段只有 440、后段只有 880 才算对。
 - **一键出片必须校验返回码 + 产物 freshness，失败就 return 1。** 不看 returncode、只看旧成片还在，就会"假成功"；必须确认产物 mtime 晚于任务开始且非空，只打一次 OK。投料口遍历规则（one_click 的 rglob 与 vlog_make 的 WB_RECURSE）必须一致，否则认出子夹素材却报"没有视频"。
 - **配音失败必须回落，缺句必须判失败。** MeloTTS 拿不到音频就回落 edge/pyttsx3，不能 `return None`；有任意一句配音失败，整片不出、不归档——缺句的成片照常 exit 0 是最隐蔽的报废。requirements 要列全实际依赖，check_env 对齐实际 import，端口被占用要判明是不是工作台自己，别两侧都判 OK。

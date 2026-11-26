@@ -56,6 +56,7 @@ button.ghost:hover{color:var(--ink);border-color:var(--accent-d)}
 .out{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer;transition:.15s}
 .out:hover{border-color:var(--accent-d)}
 .out video{width:100%;height:140px;background:#000;display:block;object-fit:cover}
+.out img.thumb{width:100%;height:140px;background:var(--panel2);display:block;object-fit:cover}
 .out .meta{padding:10px 12px}
 .out .nm{font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .out .inf{font-size:11px;color:var(--ink3);margin-top:3px}
@@ -70,6 +71,8 @@ summary::-webkit-details-marker{color:var(--accent)}
 .player{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:18px}
 .player video{width:100%;max-height:460px;background:#000;border-radius:6px;display:block}
 .clip-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.queue-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.clip-item{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:7px 10px;font-size:12px;color:var(--ink2)}
 .chip{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:5px 10px;font-size:12px;color:var(--ink2)}
 .empty{color:var(--ink3);font-size:12px;padding:14px 0}
 /* 素材库 */
@@ -98,6 +101,8 @@ summary::-webkit-details-marker{color:var(--accent)}
   <div><h1>视频<span>工作台</span></h1><div class="sub">本地私有 · 所有文件都不离开这台电脑</div></div>
   <div style="display:flex;align-items:center;gap:10px">
   <div class="local" id="healthBadge"><span class="dot"></span>本地运行中</div>
+  <div class="local" id="queueBadge" style="display:none"></div>
+  <button class="mini" id="clearQueueBtn" onclick="clearQueue()" style="display:none">清空排队</button>
   <button class="mini danger" id="stopBtn" onclick="stopTask()" style="display:none">停止任务</button>
   </div>
 </header>
@@ -140,6 +145,11 @@ summary::-webkit-details-marker{color:var(--accent)}
         <h2>出片进度</h2>
         <div class="status"><span id="estat" class="badge">待命</span><span id="etask">还没开始</span></div>
         <div class="logbox" id="elog">点「一键出片」后，这里会实时显示进度。<br>出问题也会在这里用大白话告诉你差在哪。</div>
+      </div>
+      <div class="card">
+        <h2>任务队列</h2>
+        <div class="hint">一次可以排好几个任务，工具会挨个跑，不会挤在一起。最近跑过的也能回看。</div>
+        <div id="queueList" class="queue-list"><span class="empty">暂无排队任务</span></div>
       </div>
     </div>
   </div>
@@ -502,7 +512,43 @@ async function run(kind,params){
   const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();
   if(!d.ok){alert(d.msg||'启动失败');return;}
-  $(''+logIds[kind]).textContent='启动中…';
+  $(''+logIds[kind]).textContent = d.queued>0 ? ('已排队，前面还有 '+d.queued+' 个任务…') : '启动中…';
+  loadQueue();
+}
+async function clearQueue(){
+  if(!confirm('清空排队中的任务？当前正在跑的不受影响。')) return;
+  await fetch('/api/queue/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  loadQueue();
+}
+async function loadQueue(){
+  try{
+    const q=await (await fetch('/api/queue')).json();
+    const b=$('queueBadge'), c=$('clearQueueBtn');
+    const n=(q.queued||[]).length;
+    if(n>0){
+      if(b){b.style.display='inline-flex';b.textContent='排队 '+n+' 个';}
+      if(c) c.style.display='inline-block';
+    }else{
+      if(b) b.style.display='none';
+      if(c) c.style.display='none';
+    }
+    const box=$('queueList'); if(!box) return;
+    const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    let html='';
+    if(q.current){ html+=`<div class="clip-item"><span class="badge run">跑着</span> ${esc(q.current.name||'任务')}</div>`; }
+    (q.queued||[]).forEach(t=>{ html+=`<div class="clip-item"><span class="badge">排队</span> ${esc(t.name)}</div>`; });
+    if(!html) html='<span class="empty">暂无排队任务</span>';
+    const hist=(q.history||[]).slice(-6).reverse();
+    if(hist.length){
+      html+='<div class="hint" style="margin-top:10px">最近完成</div>';
+      hist.forEach(t=>{
+        const mark=t.result==='ok'?'done':'fail';
+        const txt=t.result==='ok'?'完成':'失败';
+        html+=`<div class="clip-item"><span class="badge ${mark}">${txt}</span> ${esc(t.name)} <span class="empty">${esc(t.time||'')}</span></div>`;
+      });
+    }
+    box.innerHTML=html;
+  }catch(e){}
 }
 // ---- 新手模式 ----
 async function openInbox(){
@@ -569,6 +615,7 @@ async function poll(){
   try{
     const s=await (await fetch('/api/status')).json();
     const sb=$('stopBtn'); if(sb) sb.style.display = s.running?'inline-block':'none';
+    await loadQueue();
     // 用 curKind（英文任务 kind）查日志框；s.task 是中文名，查 logIds 会落空写进 vlog 框
     const box=$(logIds[curKind]||'vloglog');
     if(s.task){
@@ -666,9 +713,10 @@ async function loadOutputs(){
         <button class="mini danger" onclick="delOut(${arg})">删除</button>
         ${ns}
       </div>`:(ns?`<div class="ops2" style="display:none">${ns}</div><button class="mini" onclick="toggleMore(this)">更多</button>`:'');
+    const thumb='/api/thumb?name='+encodeURIComponent(o.name);
     return `
     <div class="out">
-      <div onclick="play(${uarg})" style="cursor:pointer"><video src="${url}" muted preload="metadata"></video></div>
+      <div onclick="play(${uarg})" style="cursor:pointer" title="点开放映"><img class="thumb" src="${esc(thumb)}" alt="预览" loading="lazy" onerror="this.style.display='none'"></div>
       <div class="meta"><div class="nm">${nm}</div><div class="inf">${o.size}MB · ${esc(o.time)}</div>
       <div class="ops">
         <button class="mini" onclick="play(${uarg})">播放</button>
