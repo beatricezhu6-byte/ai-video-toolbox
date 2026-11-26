@@ -307,7 +307,20 @@ def list_videos(folder):
 
 
 def list_outputs():
-    """成片库：优先列 projects/ 里的历史归档，再补当前 vlog/mixcut 的最新成片。"""
+    """成片库：优先列 projects/ 里的历史归档，再补当前 vlog/mixcut 的最新成片。
+
+    去重复：同一条片在 projects 归档和 mixcut 当前各存一份（内容完全一样），
+    之前按大小(MB)判断太粗糙、且"最新"段根本没去重，导致同一条片列两次。
+    改成按 md5 精确比对，一条片只显示一次。
+    """
+    import hashlib
+    def _md5(p):
+        h = hashlib.md5()
+        with p.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
     out = []
     seen = set()
     # 历史归档
@@ -315,7 +328,6 @@ def list_outputs():
     if proj.is_dir():
         for p in sorted(proj.glob("*.mp4")):
             # 无字幕版是主片的附属文件（都有对应主片），不单独占一个成片卡片。
-            # 否则成片库一半是重复项，客户分不清哪条是能交付的。
             if "_无字幕" in p.name:
                 continue
             stat = p.stat()
@@ -325,8 +337,8 @@ def list_outputs():
                 "time": time.strftime("%m-%d %H:%M", time.localtime(stat.st_mtime)),
                 "url": f"/video/projects/{p.name}",
             })
-            seen.add(round(stat.st_size / 1048576, 1))
-    # 当前最新（若和归档不同则也列出）
+            seen.add(_md5(p))
+    # 当前最新：内容和归档重复的不再单列（同一条片只显示一次）
     for folder in ("vlog", "mixcut"):
         d = ROOT / folder
         if not d.is_dir():
@@ -335,6 +347,10 @@ def list_outputs():
             f = d / name
             if not f.is_file():
                 continue
+            h = _md5(f)
+            if h in seen:
+                continue
+            seen.add(h)
             stat = f.stat()
             out.append({
                 "name": name + " (最新)", "folder": folder, "path": str(f),
