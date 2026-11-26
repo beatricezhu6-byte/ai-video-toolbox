@@ -103,15 +103,26 @@ def detect_scenes(path, min_scene_sec=MIN_SCENE_SEC, sample=FRAME_SAMPLE):
         else:
             roll = roll * 0.9 + d * 0.1
 
-    # 切点 -> 场景区间，过滤过短段
-    scenes = []
+    # 切点 -> 场景区间；过短段并入相邻，不直接丢（丢了会漏掉画面内容）
+    raw = []
     starts = [0.0] + cuts
     ends = cuts + [dur]
     for s, e in zip(starts, ends):
-        if e - s >= min_scene_sec:
-            scenes.append((round(s, 2), round(e, 2)))
-    # 全被过滤（比如整段快速切换）就整段返回，别返回空让下游以为没素材
-    return scenes or [(0.0, dur)]
+        raw.append([round(s, 2), round(e, 2)])
+    scenes = []
+    for s, e in raw:
+        if not scenes:
+            scenes.append([s, e])
+        elif e - s < min_scene_sec:
+            # 当前段太短：并入前一段（延长终点），不丢弃
+            scenes[-1][1] = e
+        elif scenes[-1][1] - scenes[-1][0] < min_scene_sec:
+            # 前一段太短：当前段起点退回前段起点，两段合并
+            scenes[-1][0] = min(scenes[-1][0], s)
+            scenes[-1][1] = e
+        else:
+            scenes.append([s, e])
+    return [(round(s, 2), round(e, 2)) for s, e in scenes] or [(0.0, dur)]
 
 
 if __name__ == "__main__":

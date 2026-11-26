@@ -21,21 +21,28 @@ def rgb(ass_hex):
     return (r, g, b)
 
 
-# (模板名, 字体, 字号, 主色, 关键词色, 描边色, 描边宽, 示例句, 关键词, 样式, 用途)
-ROWS = [
-    ("经典大字", "Microsoft YaHei", 46, "&H00FFFFFF", "&H000000FF", (0, 0, 0), 4,
-     "这家店的拿铁真的绝了", "拿铁", "normal", "口播/vlog万能·已验证"),
-    ("探店促销", "Microsoft YaHei", 46, "&H00000000", "&H000000FF", (255, 210, 0), 0,
-     "限时5折仅限今天", "5折", "box", "价格/促销/折扣"),
-    ("知识干货", "Microsoft YaHei", 44, "&H00FFFFFF", "&H0000FFFF", (0, 0, 0), 3,
-     "三步搞定字幕高亮", "字幕", "normal", "教程/干货/步骤"),
-    ("情感金句", "KaiTi", 48, "&H00FFFFFF", "&H0060A0FF", (0, 0, 0), 3,
-     "城市的夜晚藏着故事", "夜晚", "normal", "情绪/金句/叙事"),
-    ("商务简约", "SimHei", 44, "&H00FFFFFF", "&H0000FFFF", (0, 0, 0), 3,
-     "本期干货建议收藏", "干货", "normal", "商务/知识/访谈"),
-    ("文艺清新", "SimSun", 46, "&H00FFFFFF", "&H00FF80FF", (0, 0, 0), 2,
-     "慢下来感受生活", "生活", "normal", "文艺/生活/慢节奏"),
-]
+import 字幕样式配置 as _cfg
+
+# 展示用：示例句/关键词/用途。字体/字号/颜色/描边一律从 cfg.TEMPLATES 读，
+# 不再手抄——手抄会和出片真实配置漂移（知识干货关键词色样张写黄、配置其实是红）。
+SHOW = {
+    "经典大字": ("这家店的拿铁真的绝了", "拿铁"),
+    "探店促销": ("限时5折仅限今天", "5折"),
+    "知识干货": ("三步搞定字幕高亮", "字幕"),
+    "情感金句": ("城市的夜晚藏着故事", "夜晚"),
+    "商务简约": ("本期干货建议收藏", "干货"),
+    "文艺清新": ("慢下来感受生活", "生活"),
+}
+ROWS = []
+for _name, _t in _cfg.TEMPLATES.items():
+    _sentence, _keyword = SHOW.get(_name, (_name, ""))
+    _style = _t["style"]
+    _ow = 0 if _style == "box" else _t.get("outline", 3)
+    _outline_c = (255, 210, 0) if _style == "box" else (0, 0, 0)
+    ROWS.append((_name, _t["font"], _t["size"], _t["base_color"],
+                 _t.get("kw_color", _cfg.KEYWORD_COLOR), _outline_c, _ow,
+                 _sentence, _keyword, "box" if _style == "box" else "normal",
+                 _t.get("desc", "")))
 
 W, CH, HEAD = 760, 210, 76
 H = HEAD + CH * len(ROWS)

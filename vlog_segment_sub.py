@@ -40,10 +40,22 @@ def build_ass(lines, seg, w, h):
     kw_color = cfg.KEYWORD_COLOR
     outline = sc["outline"]; shadow = sc["shadow"]; bold = sc.get("bold", -1)
     vertical = h > w
-    fs = int(sc["size"] * (1.6 if vertical else 1.45))
+    # 字号系数对齐主路径 ass_render.build_ass（竖屏1.25/横屏1.45），
+    # 以前这里竖屏用 1.6，同一条字幕在 VLOG 分段路径和文案成片路径大小不一样。
+    fs = int(sc["size"] * (1.25 if vertical else 1.45))
     safe = cfg.get_safe(vertical)
     margin_v = int(h * safe["bottom"])
     margin_l = margin_r = int(w * safe["right"])
+    usable_w = w - margin_l - margin_r
+    # 每行最多字数：按实际字宽算，和主路径同口径（硬上限 MAX_CHARS_PER_LINE）
+    from PIL import ImageFont
+    fp = {"Microsoft YaHei": "msyhbd.ttc", "SimHei": "simhei.ttf",
+          "KaiTi": "simkai.ttf", "SimSun": "simsunb.ttf"}.get(font, "msyhbd.ttc")
+    try:
+        cw = ImageFont.truetype("C:/Windows/Fonts/" + fp, fs).getlength("永")
+    except Exception:
+        cw = float(fs)
+    cap = max(4, min(int(usable_w / cw), cfg.MAX_CHARS_PER_LINE))
 
     head = f"""[Script Info]
 ScriptType: v4.00+
@@ -62,13 +74,37 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ev = []
     for i, raw in enumerate(lines):
         plain, kw_idx = ar.parse_marked(raw)
-        chars = []
-        for j, ch in enumerate(plain):
-            c = ch.replace("{", "(").replace("}", ")")
-            chars.append("{\\c" + kw_color + "\\b1}" + c + "{\\c" + base + "\\b0}" if j in kw_idx else c)
-        text = "".join(chars)
-        ev.append(f"Dialogue: 0,{ar.time_to_ass(i*seg)},{ar.time_to_ass((i+1)*seg)},"
-                  f"Default,,0,0,0,,{{\\fad(150,150)}}{text}")
+        # 按 cap 断句：长句不能整行塞进去（会溢出被画面边缘裁掉）。
+        # 切点避开【关键词】块（整块留同一行），和主路径"单行"硬规格一致。
+        kw_blocks = ar._kw_blocks(kw_idx)
+        chunks = []
+        start = 0
+        while start < len(plain):
+            end = min(start + cap, len(plain))
+            if end < len(plain):
+                for kmin, kmax in kw_blocks:
+                    if start < kmin < end <= kmax:
+                        end = kmin
+                        break
+                    if kmin < end <= kmax and kmin >= start:
+                        end = min(kmax + 1, len(plain))
+                        break
+            if end <= start:
+                end = start + 1
+            chunks.append((start, end))
+            start = end
+        # 该段总时间 seg 平分给切出来的每条字幕
+        sub_seg = seg / len(chunks)
+        for k, (cs, ce) in enumerate(chunks):
+            chars = []
+            for j in range(cs, ce):
+                ch = plain[j].replace("{", "(").replace("}", ")")
+                chars.append("{\\c" + kw_color + "\\b1}" + ch + "{\\c" + base + "\\b0}" if j in kw_idx else ch)
+            text = "".join(chars)
+            t0 = i * seg + k * sub_seg
+            t1 = t0 + sub_seg
+            ev.append(f"Dialogue: 0,{ar.time_to_ass(t0)},{ar.time_to_ass(t1)},"
+                      f"Default,,0,0,0,,{{\\fad(150,150)}}{text}")
     return head + "\n".join(ev) + "\n"
 
 

@@ -7,7 +7,7 @@
 <style>
 :root{
   --bg:#1a1613; --panel:#241e19; --panel2:#2c241d; --line:#3a3027;
-  --ink:#e8ded2; --ink2:#a99b8b; --ink3:#7d7063;
+  --ink:#e8ded2; --ink2:#a99b8b; --ink3:#7d7063; --muted:#7d7063;
   --accent:#c9a27a; --accent-d:#a8815a; --ok:#8fae7a; --err:#c47a6a;
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -59,7 +59,10 @@ button.ghost:hover{color:var(--ink);border-color:var(--accent-d)}
 .out .meta{padding:10px 12px}
 .out .nm{font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .out .inf{font-size:11px;color:var(--ink3);margin-top:3px}
-.ops{display:flex;gap:6px;margin-top:8px}
+.ops{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.ops2{display:flex;gap:6px;flex-wrap:wrap;width:100%;margin-top:6px}
+a.mini{background:var(--panel2);color:var(--ink2);border:1px solid var(--line);border-radius:4px;padding:3px 9px;font-size:11px;font-weight:400;text-decoration:none;display:inline-block}
+a.mini:hover{color:var(--ink);border-color:var(--accent-d)}
 button.mini{background:var(--panel2);color:var(--ink2);border:1px solid var(--line);border-radius:4px;padding:3px 9px;font-size:11px;font-weight:400}
 button.mini:hover{color:var(--ink);border-color:var(--accent-d)}
 button.mini.danger:hover{color:var(--err);border-color:var(--err)}
@@ -90,9 +93,13 @@ summary::-webkit-details-marker{color:var(--accent)}
 </head>
 <body>
 <div class="wrap">
+<datalist id="fileList"></datalist>
 <header>
   <div><h1>视频<span>工作台</span></h1><div class="sub">本地私有 · 所有文件都不离开这台电脑</div></div>
-  <div class="local"><span class="dot"></span>本地运行中</div>
+  <div style="display:flex;align-items:center;gap:10px">
+  <div class="local" id="healthBadge"><span class="dot"></span>本地运行中</div>
+  <button class="mini danger" id="stopBtn" onclick="stopTask()" style="display:none">停止任务</button>
+  </div>
 </header>
 
 <div class="tabs">
@@ -301,14 +308,14 @@ summary::-webkit-details-marker{color:var(--accent)}
         <h2>去静音</h2>
         <div class="hint">删掉视频里的静音片段，文件在原地生成 _ALTERED 后缀</div>
         <label>视频完整路径</label>
-        <input type="text" id="silvideo" placeholder="C:\path\to\video.mp4">
+        <input type="text" list="fileList" id="silvideo" placeholder="C:\path\to\video.mp4">
         <div class="actions"><button onclick="run('silence')">开始处理</button></div>
       </div>
       <div class="card">
         <h2>按字幕剪辑</h2>
         <div class="hint">识别语音自动剪掉停顿/口误</div>
         <label>视频完整路径</label>
-        <input type="text" id="acvideo" placeholder="C:\path\to\video.mp4">
+        <input type="text" list="fileList" id="acvideo" placeholder="C:\path\to\video.mp4">
         <div class="actions"><button onclick="run('autocut')">开始处理</button></div>
       </div>
       <div class="card">
@@ -321,7 +328,7 @@ summary::-webkit-details-marker{color:var(--accent)}
       <div class="card">
         <h2>出片体检（QC）</h2>
         <div class="hint">技术体检：结构/响度/黑帧/字幕逐项核对，出一张12宫格接触表一眼看全片。<br>观感体检：判断好不好看——画面重复/节奏拖沓/运镜晃/曝光，给可解释的分数并指出差在哪、在几秒。</div>
-        <label>成片完整路径</label><input type="text" id="qcvideo" placeholder="C:\path\to\成片.mp4">
+        <label>成片完整路径</label><input type="text" list="fileList" id="qcvideo" placeholder="C:\path\to\成片.mp4">
         <div class="actions"><button class="ghost" onclick="run('qc')">技术体检</button><button class="ghost" onclick="run('qc_look')">观感体检</button><button class="ghost" onclick="run('qc_pair')">画面对配</button><button class="ghost" onclick="run('qc_script')">文案体检</button></div>
         <div id="doubtBox" style="display:none;margin-top:12px">
           <div class="hint" style="color:#b26a00">画面对配存疑句（打开扫一眼，对得上就忽略，对不上换素材）：</div>
@@ -331,7 +338,7 @@ summary::-webkit-details-marker{color:var(--accent)}
       <div class="card">
         <h2>镜头摘要 · Top-K 集锦</h2>
         <div class="hint">长素材按固定时长分块算运动量，自动挑最精彩的几块拼成短片。</div>
-        <label>素材完整路径</label><input type="text" id="shotvideo" placeholder="C:\path\to\素材.mp4">
+        <label>素材完整路径</label><input type="text" list="fileList" id="shotvideo" placeholder="C:\path\to\素材.mp4">
         <div class="row" style="margin-top:8px">
           <div><label>每块秒数 <span id="shotblockv">20</span></label><input type="range" id="shotblock" min="5" max="40" step="5" value="20" style="width:100%" oninput="$('shotblockv').textContent=this.value"></div>
           <div><label>选几块 <span id="shotkv">3</span></label><input type="range" id="shotk" min="1" max="8" step="1" value="3" style="width:100%" oninput="$('shotkv').textContent=this.value"></div>
@@ -341,7 +348,7 @@ summary::-webkit-details-marker{color:var(--accent)}
       <div class="card">
         <h2>聚合收款码叠加</h2>
         <div class="hint">在收银台实拍画面上叠一块「微信/支付宝/抖音/银联」聚合码立牌，补上真实素材里没有聚合码的缺口。纯本地合成，不连网。先生成码牌图，再叠到视频上。</div>
-        <label>收银台视频完整路径</label><input type="text" id="plvideo" placeholder="C:\path\to\收银台.mp4">
+        <label>收银台视频完整路径</label><input type="text" list="fileList" id="plvideo" placeholder="C:\path\to\收银台.mp4">
         <div class="row" style="margin-top:8px">
           <div><label>横向位置 <span id="plxv">58</span>%</label><input type="range" id="plx" min="0" max="90" step="1" value="58" style="width:100%" oninput="$('plxv').textContent=this.value"></div>
           <div><label>纵向位置 <span id="plyv">24</span>%</label><input type="range" id="ply" min="0" max="80" step="1" value="24" style="width:100%" oninput="$('plyv').textContent=this.value"></div>
@@ -380,12 +387,12 @@ summary::-webkit-details-marker{color:var(--accent)}
   <div class="card">
     <h2>发布素材包</h2>
     <div class="hint">一条成片一次出齐：9:16 竖屏 + 16:9 横屏 + 1:1 方屏（横转竖用模糊铺底不裁画面）+ 3 张封面 + 标题/简介/话题文案 + ZIP。纯本地。</div>
-    <label>成片完整路径</label><input type="text" id="pubvideo" placeholder="C:\path\to\成片.mp4">
+    <label>成片完整路径</label><input type="text" list="fileList" id="pubvideo" placeholder="C:\path\to\成片.mp4">
     <div class="actions"><button class="ghost" onclick="run('publish')">生成发布包</button></div>
   </div>
   <div class="card">
     <h2>黄金样本验收</h2>
-    <div class="hint">人工剪一条标准片放进来，工具每次出片和它比：时长/规格/画面差异。差异大就人工核对，不靠"能播放"交差。在上方成片卡片点「设为样本」可更换标准片。</div>
+    <div class="hint">人工剪一条标准片放进来，工具每次出片和它比：时长/规格/画面差异。差异大就人工核对，不靠"能播放"交差。在上方成片卡片点「设为样本」可更换标准片。golden、EDL 等目录首次使用时会自动创建，不用提前手动建。</div>
     <div id="goldenInfo" class="note">读取中…</div>
     <div class="actions">
       <button class="ghost" onclick="goldenCheck()">对比最新成片</button>
@@ -412,6 +419,8 @@ summary::-webkit-details-marker{color:var(--accent)}
 </div>
 <script>
 const $=id=>document.getElementById(id);
+// 路径输入：去掉两端空白和从资源管理器复制时带的引号，否则拼进命令会失败
+const pv=id=>{const e=$(id);return e?e.value.trim().replace(/^["']+|["']+$/g,''):'';};
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
@@ -479,16 +488,16 @@ async function run(kind,params){
   curKind=kind;
   const body={kind};
   if(kind==='mix'){body.mode=$('mmode').value;}
-  if(kind==='writer'){body.folder=$('wfolder').value.trim()||'vlog/clips';body.topic=$('wtopic').value.trim()||'一段日常vlog';}
-  if(kind==='auto_vlog'){body.folder=$('afolder').value.trim()||'vlog/clips';body.topic=$('atopic').value.trim()||'一段日常vlog';}
-  if(kind==='silence'){body.video=$('silvideo').value.trim();}
-  if(kind==='autocut'){body.video=$('acvideo').value.trim();}
-  if(kind==='filler'){body.srt=$('fillsrt').value.trim();body.md=$('fillmd').value.trim();}
-  if(kind==='qc'||kind==='qc_look'||kind==='qc_pair'){body.video=$('qcvideo').value.trim();}
-  if(kind==='shots'){body.video=$('shotvideo').value.trim();body.params={block:$('shotblock').value,k:$('shotk').value};}
-  if(kind==='publish'){body.video=$('pubvideo').value.trim();}
-  if(kind==='placard'){body.video=$('plvideo').value.trim();body.x=+$('plx').value/100;body.y=+$('ply').value/100;body.h=+$('plh').value/100;}
-  if(kind==='vision'){body.folder=$('visfolder').value.trim()||'vlog/clips';}
+  if(kind==='writer'){body.folder=pv('wfolder')||'vlog/clips';body.topic=$('wtopic').value.trim()||'一段日常vlog';}
+  if(kind==='auto_vlog'){body.folder=pv('afolder')||'vlog/clips';body.topic=$('atopic').value.trim()||'一段日常vlog';}
+  if(kind==='silence'){body.video=pv('silvideo');}
+  if(kind==='autocut'){body.video=pv('acvideo');}
+  if(kind==='filler'){body.srt=pv('fillsrt');body.md=pv('fillmd');}
+  if(kind==='qc'||kind==='qc_look'||kind==='qc_pair'){body.video=pv('qcvideo');}
+  if(kind==='shots'){body.video=pv('shotvideo');body.params={block:$('shotblock').value,k:$('shotk').value};}
+  if(kind==='publish'){body.video=pv('pubvideo');}
+  if(kind==='placard'){body.video=pv('plvideo');body.x=+$('plx').value/100;body.y=+$('ply').value/100;body.h=+$('plh').value/100;}
+  if(kind==='vision'){body.folder=pv('visfolder')||'vlog/clips';}
   if(params) body.params=params;
   const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();
@@ -519,18 +528,18 @@ async function runOneClick(){
 function runVlog(){
   const b=(x)=>x.checked?'true':'false';
   run($('vdir').value,{
-    folder:$('vfolder').value.trim()||'vlog/clips',
+    folder:pv('vfolder')||'vlog/clips',
     bgm_vol:$('bgmvol').value, transition:$('transition').value,
     max_clip:$('maxclip').value, sort_by:$('vsort').value,
     smart_crop:b($('vsmart')), loud_norm:b($('vloud')), auto_trim:b($('vtrim')),
     duck_bgm:b($('vduck'))
   });
 }
-function runMix(){ run('mix',{scene:$('mscene').value,style:$('mstyle').value,folder:$('mfolder').value.trim()||'mixcut/clips'}); }
-function runBatch(){ run('batch',{folder:$('mfolder').value.trim()||'vlog/clips'}); }
+function runMix(){ run('mix',{scene:$('mscene').value,style:$('mstyle').value,folder:pv('mfolder')||'mixcut/clips'}); }
+function runBatch(){ run('batch',{folder:pv('mfolder')||'vlog/clips'}); }
 function runWriter(){ run('writer'); }
 function runAuto(resume){
-  const body={kind:'auto_vlog',folder:$('afolder').value.trim()||'vlog/clips',
+  const body={kind:'auto_vlog',folder:pv('afolder')||'vlog/clips',
               topic:$('atopic').value.trim()||'一段日常vlog'};
   if(resume) body.resume=true;
   curKind='auto_vlog';
@@ -551,9 +560,15 @@ function setStat(kind,text,cls){
   const el=id?$(id):null;
   if(el){ el.textContent=text; el.className='badge '+cls; }
 }
+async function stopTask(){
+  if(!confirm('确定停止当前任务？中途停下的片子不会存进成片库。')) return;
+  const d=await (await fetch('/api/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();
+  if(!d.ok) alert(d.msg||'停止失败');
+}
 async function poll(){
   try{
     const s=await (await fetch('/api/status')).json();
+    const sb=$('stopBtn'); if(sb) sb.style.display = s.running?'inline-block':'none';
     // 用 curKind（英文任务 kind）查日志框；s.task 是中文名，查 logIds 会落空写进 vlog 框
     const box=$(logIds[curKind]||'vloglog');
     if(s.task){
@@ -619,10 +634,10 @@ async function loadEdls(){
   $('edlsel').innerHTML=list.length?list.map(x=>`<option value="${x.path}">${x.name} · ${x.clips}段 · ${x.time}</option>`).join(''):'<option value="">（还没生成决策表）</option>';
   $('edlInfo').textContent = list.length?`共 ${list.length} 张决策表，存于 edl/ 目录，可直接用记事本改 in/out/keep`:'点「生成决策表」开始';
 }
-async function edlMake(){ run('edl_make',{folder:$('vfolder').value.trim()||'vlog/clips'}); }
+async function edlMake(){ run('edl_make',{folder:pv('vfolder')||'vlog/clips'}); }
 function edlRender(o){
   const p=$('edlsel').value; if(!p){alert('请先生成并选择一张决策表');return;}
-  run('edl_render_'+o,{folder:$('vfolder').value.trim()||'vlog/clips',edl:p});
+  run('edl_render_'+o,{folder:pv('vfolder')||'vlog/clips',edl:p});
 }
 
 async function loadClips(){
@@ -633,20 +648,38 @@ async function loadClips(){
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function loadOutputs(){
   const list=await (await fetch('/api/outputs')).json();
+  // 工具页路径输入框的候选项：点输入框就能选，不用手敲绝对路径
+  const dl=$('fileList');
+  if(dl) dl.innerHTML=list.map(o=>`<option value="${esc(o.folder+'/'+o.name)}"></option>`).join('');
   $('outputs').innerHTML=list.length?list.map(o=>{
     const url=esc(o.url), nm=esc(o.name);
     // onclick 参数：先 JSON 序列化成带引号的 JS 字符串字面量，再整体做 HTML 转义。
     // 浏览器解析属性时实体还原为 showHistory("原文件名")；不额外套单引号，含引号的名字也不破坏语法、不执行脚本。
     const arg=esc(JSON.stringify(o.name)), uarg=esc(JSON.stringify(o.url));
+    const dl=`<a class="mini" href="${url}" download>下载</a>`;
+    const ns=o.nosub?`<a class="mini" href="${esc(o.nosub)}" download>下无字幕版</a>`:'';
+    const more=o.folder==='projects'?`<button class="mini" onclick="toggleMore(this)">更多</button>
+      <div class="ops2" style="display:none">
+        <button class="mini" onclick="setGolden(${arg})">设为样本</button>
+        <button class="mini" onclick="goldenCheck(${arg})">对比</button>
+        <button class="mini" onclick="renameOut(${arg})">改名</button>
+        <button class="mini danger" onclick="delOut(${arg})">删除</button>
+        ${ns}
+      </div>`:(ns?`<div class="ops2" style="display:none">${ns}</div><button class="mini" onclick="toggleMore(this)">更多</button>`:'');
     return `
     <div class="out">
       <div onclick="play(${uarg})" style="cursor:pointer"><video src="${url}" muted preload="metadata"></video></div>
       <div class="meta"><div class="nm">${nm}</div><div class="inf">${o.size}MB · ${esc(o.time)}</div>
       <div class="ops">
         <button class="mini" onclick="play(${uarg})">播放</button>
-        ${o.folder==='projects'?`<button class="mini" onclick="showHistory(${arg})">看记录</button><button class="mini" onclick="setGolden(${arg})">设为样本</button><button class="mini" onclick="goldenCheck(${arg})">对比</button><button class="mini" onclick="renameOut(${arg})">改名</button><button class="mini danger" onclick="delOut(${arg})">删除</button>`:''}
+        ${o.folder==='projects'?`<button class="mini" onclick="showHistory(${arg})">看记录</button>`:''}
+        ${dl}${more}
       </div></div>
     </div>`}).join(''):'<div class="empty">还没有成片，先去生成一个</div>';
+}
+function toggleMore(btn){
+  const box=btn.parentElement.querySelector('.ops2');
+  if(box) box.style.display = box.style.display==='none'?'flex':'none';
 }
 function play(url){$('playvideo').src=url;$('player').style.display='block';$('player').scrollIntoView({behavior:'smooth'});}
 async function showHistory(name){
@@ -786,9 +819,17 @@ async function saveBrand(){
   SETTINGS.brand=brand;
 }
 async function openBrandFolder(){
-  await fetch('/api/openfolder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder:'品牌'})});
+  await fetch('/api/openfolder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder:'品牌素材'})});
 }
-loadInbox(); loadClips(); loadOutputs(); loadScript(); loadSettings(); loadGolden(); loadEdls();
+async function loadHealth(){
+  try{
+    const d=await (await fetch('/api/health')).json();
+    const el=$('healthBadge'); if(!el) return;
+    if(d.ok){ el.innerHTML='<span class="dot"></span>环境正常 · 本地运行中'; }
+    else{ el.innerHTML='<span class="dot"></span>环境缺：'+d.missing.join('、'); el.style.color='var(--err)'; }
+  }catch(e){}
+}
+loadInbox(); loadClips(); loadOutputs(); loadScript(); loadSettings(); loadGolden(); loadEdls(); loadHealth();
 </script>
 </body>
 </html>

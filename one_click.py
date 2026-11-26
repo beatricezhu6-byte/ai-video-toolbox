@@ -30,14 +30,34 @@ def list_inbox(folder):
 
 
 def detect_orientation(media):
-    """看第一段素材方向：宽>高=横屏，否则竖屏。返回 'horizontal'/'vertical'。"""
+    """按多数素材方向定输出：宽>高=横屏。采样最多 8 段（避免全扫慢），平票时看第一段。
+    以前只看第一段——混着横竖素材时，第一段是竖就把后面横屏全硬裁，画面变形。"""
     try:
         import env_boot  # noqa
         from moviepy.editor import VideoFileClip
-        v = VideoFileClip(str(media[0]))
-        vw, vh = v.size
-        v.close()
-        return "horizontal" if vw > vh else "vertical"
+        h = v = 0
+        first_h = None
+        for p in media[:8]:
+            try:
+                clip = VideoFileClip(str(p))
+                w, hh = clip.size
+                clip.close()
+                is_h = w > hh
+                if first_h is None:
+                    first_h = is_h
+                if is_h:
+                    h += 1
+                else:
+                    v += 1
+            except Exception:
+                continue
+        if h == 0 and v == 0:
+            return "vertical"
+        if h > v:
+            return "horizontal"
+        if v > h:
+            return "vertical"
+        return "horizontal" if first_h else "vertical"   # 平票看第一段
     except Exception:
         return "vertical"
 

@@ -67,13 +67,10 @@ def _related_pool(cat):
 
 
 def load_vision_index(source_clips=None, clip_name=None):
-    """找视觉索引：优先镜头表记录的素材夹（最准），再退回最近/根目录。"""
+    """只找当前素材夹自己的索引。绝不退回根目录全局索引——全局索引和当前素材夹
+    对不上，会把画面类别判错（Agent.md 明令禁止）。缺索引就返回 None 让上层明确提示。"""
     if source_clips:
         p = Path(source_clips) / ".vision_index.json"
-        if p.exists():
-            return json.loads(p.read_text(encoding="utf-8"))
-    for p in (ROOT / "vlog/clips/重做_精选/.vision_index.json",
-              ROOT / "vision_index.json"):
         if p.exists():
             return json.loads(p.read_text(encoding="utf-8"))
     return None
@@ -169,6 +166,10 @@ def run(video, plan=None, json_out=None):
         return False
     shots = p["shots"]
     vindex = load_vision_index(p.get("source_clips"))
+    if not vindex:
+        src = p.get("source_clips") or "（镜头表未记录素材夹）"
+        print(f"[提示] 素材夹 {src} 没有自己的 .vision_index.json，本次只按 CLIP 大类粗判；"
+              f"要更准请先用「画面识别建索引」给该素材夹建索引。")
     use_desc = bool(vindex and any(it.get("desc") for it in vindex.get("items", [])))
     if use_desc:
         print(f"[描述核对] 已加载素材夹画面描述（{len(vindex.get('items', []))} 段），按具体场景复核")
@@ -176,7 +177,7 @@ def run(video, plan=None, json_out=None):
     print(f"{'句':<5}{'时间':<14}{'意图':<12}{'配的画面':<24}{'判定'}")
     import cv2
     cap = cv2.VideoCapture(str(video))
-    bad, doubt = [], []
+    bad, doubt, unknown = [], [], []
     for sh in shots:
         want = intent_cat(sh.get("intent"), sh.get("clip"))
         mid = (sh["start"] + sh["end"]) / 2
@@ -198,6 +199,8 @@ def run(video, plan=None, json_out=None):
         # ③ 其余 -> 存疑
         if want is None or got is None:
             verdict = "? 无法判断"
+            unknown.append({"index": sh["index"], "time": round(mid, 1),
+                            "text": sh["text"]})
         elif want == got or got in _related_pool(want):
             verdict = "OK"
         elif majority >= 0.6 and conf >= 0.27:
@@ -248,11 +251,15 @@ def run(video, plan=None, json_out=None):
         print(f"\n[结论] {len(bad)} 句画面配错：")
         for b in bad[:6]:
             print(f"  第{b['index']}句 {b['time']}s「{b['text'][:20]}」想要{b['want']}，实际{b['got']}")
+    elif doubt or unknown:
+        # 有存疑/无法判断时不能再报"都对上"——那是没验收，不是通过。
+        print(f"\n[结论] 没有配错，但 {len(doubt)} 句存疑、{len(unknown)} 句无法判断，未全部验收（看上方核对图人工扫一眼）")
     else:
         print("\n[结论] 所有句子的画面都对上了")
     if json_out:
         Path(json_out).write_text(json.dumps({
             "video": str(video), "shots": len(shots), "bad": bad, "doubt": doubt,
+            "unknown": unknown,
             "doubt_image": str(doubt_img) if doubt_img else None,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"[报告] {json_out}")

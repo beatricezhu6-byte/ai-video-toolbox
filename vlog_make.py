@@ -272,7 +272,9 @@ def duck_bgm_mix(video_path, bgm_path, bgm_vol=0.15, duration=None):
            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
            "-movflags", "+faststart", str(tmp)]   # 重封装会抹掉 faststart，这里补回
     r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    if tmp.exists() and tmp.stat().st_size > 0:
+    # 必须 returncode==0 且产物有效才替换：以前只看 tmp 存在，
+    # ffmpeg 失败留下的半成品临时文件会覆盖原本好的成片。
+    if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 100000:
         os.replace(str(tmp), str(video_path))
         print("  [OK] 人声闪避完成")
         return True
@@ -318,7 +320,7 @@ def normalize_loudness(video_path, target=-14):
          "-movflags", "+faststart", str(tmp)],   # 重封装会抹掉 faststart，这里补回
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
-    if tmp.exists() and tmp.stat().st_size > 0:
+    if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 100000:
         os.replace(str(tmp), str(video_path))
         return True
     print("  [响度归一化失败]", r.stderr.decode("utf-8", "replace")[-200:])
@@ -441,30 +443,53 @@ def main():
         work = [(str(c), 0.0, None, "") for c in clips]
 
     parts = []
+    raw_clips = []   # 每段源 clip 句柄，写出后统一 close（段数多时避免句柄/内存线性涨）
     for i, (src, a, b, reason) in enumerate(work):
         srcp = Path(src)
         print(f"[{i+1}/{len(work)}] 处理 {srcp.name} [{a:.1f}-{b if b is not None else 'end'}] {reason}")
-        v = VideoFileClip(str(srcp))
-        if not KEEP_AUDIO:
-            v = v.without_audio()
-        # 切点：EDL 用表里的入出点；普通模式用 max_clip
-        if from_edl:
-            v = v.subclipped(max(0, a), min(v.duration, b)) if hasattr(v, "subclipped") else v.subclip(max(0, a), min(v.duration, b))
-        elif MAX_CLIP > 0 and v.duration > MAX_CLIP:
-            v = v.subclip(0, MAX_CLIP)
-        if AUTO_TRIM and not from_edl:
-            v = trim_silence(v)
-        if VERTICAL and SMART_CROP:
-            v = smart_crop(v, fps=FPS)   # 竖屏+人脸跟踪
-        else:
-            v = fit_frame(v)             # 横屏/普通：居中裁剪
-        parts.append(v)
+        # 逐段 try：一段素材打不开/损坏不该让整批失败，也不该默默跳过——
+        # 明确报出是哪一段，用户才知道去换哪段素材。
+        try:
+            v = VideoFileClip(str(srcp))
+            raw_clips.append(v)
+            if not KEEP_AUDIO:
+                v = v.without_audio()
+            # 切点：EDL 用表里的入出点；普通模式用 max_clip
+            if from_edl:
+                v = v.subclipped(max(0, a), min(v.duration, b)) if hasattr(v, "subclipped") else v.subclip(max(0, a), min(v.duration, b))
+            elif MAX_CLIP > 0 and v.duration > MAX_CLIP:
+                v = v.subclip(0, MAX_CLIP)
+            if AUTO_TRIM and not from_edl:
+                v = trim_silence(v)
+            if VERTICAL and SMART_CROP:
+                v = smart_crop(v, fps=FPS)   # 竖屏+人脸跟踪
+            else:
+                v = fit_frame(v)             # 横屏/普通：居中裁剪
+            parts.append(v)
+        except Exception as e:
+            print(f"  [跳过坏素材] 第 {i+1} 段 {srcp.name} 打不开：{str(e)[:100]}")
 
+    if not parts:
+        print("[X] 所有素材都打不开，没有可拼接的片段")
+        for c in raw_clips:
+            try: c.close()
+            except Exception: pass
+        return 1
     print("拼接 + 转场中...")
-    if TRANSITION > 0 and len(parts) > 1:
+    # 转场秒数上限：不超过最短片段的 1/3，否则短段会被叠化吞掉（画面突然跳/片长变短）。
+    trans = TRANSITION
+    if trans > 0 and len(parts) > 1:
+        try:
+            min_dur = min(p.duration for p in parts if p.duration > 0)
+            cap = min_dur / 3.0
+            if trans > cap:
+                print(f"  [转场收敛] 设定 {TRANSITION}s 超过最短段 {min_dur:.1f}s 的1/3，改用 {cap:.2f}s")
+                trans = cap
+        except Exception:
+            pass
+    if trans > 0 and len(parts) > 1:
         # 用 padding 模式 concatenate，配合每段首景做交叉叠化
-        final_video = concatenate_videoclips(parts, method="compose",
-                                             padding=-TRANSITION)
+        final_video = concatenate_videoclips(parts, method="compose", padding=-trans)
     else:
         final_video = concatenate_videoclips(parts, method="chain")
     final_video = final_video.set_fps(FPS)
@@ -483,18 +508,23 @@ def main():
         bgm_path = Path(__file__).parent / "vlog/bgm.mp3"
     has_bgm = bgm_path.exists()
     duck_done = False
-    if audios:
-        if has_bgm and DUCK_BGM:
-            # 只放原声；BGM 留到写出后用 ffmpeg sidechain 混
-            mixed = CompositeAudioClip(audios).set_duration(final_video.duration)
-        elif has_bgm:
-            print(f"BGM: {bgm_path.name} (音量 {BGM_VOL}, 固定混音)")
-            bgm = AudioFileClip(str(bgm_path)).volumex(BGM_VOL)
-            bgm = bgm.audio_loop(duration=final_video.duration)
-            audios.append(bgm)
-            mixed = CompositeAudioClip(audios).set_duration(final_video.duration)
-        else:
-            mixed = CompositeAudioClip(audios).set_duration(final_video.duration)
+    # BGM 独立于原声开关：以前所有 BGM 逻辑都在 `if audios:` 里，
+    # KEEP_AUDIO=False（不要原声）时连 BGM 也没了——其实这种片子更该有配乐。
+    if has_bgm and DUCK_BGM and audios:
+        # 有原声：只放原声；BGM 留到写出后用 ffmpeg sidechain 闪避混
+        mixed = CompositeAudioClip(audios).set_duration(final_video.duration)
+    elif has_bgm:
+        # 无原声或不开闪避：BGM 固定音量直接混
+        print(f"BGM: {bgm_path.name} (音量 {BGM_VOL}, 固定混音)")
+        bgm = AudioFileClip(str(bgm_path)).volumex(BGM_VOL)
+        bgm = bgm.audio_loop(duration=final_video.duration)
+        clip_list = audios + [bgm]
+        mixed = CompositeAudioClip(clip_list).set_duration(final_video.duration)
+    elif audios:
+        mixed = CompositeAudioClip(audios).set_duration(final_video.duration)
+    else:
+        mixed = None
+    if mixed is not None:
         final_video = final_video.set_audio(mixed)
 
     # 开头淡入 结尾淡出
@@ -509,6 +539,12 @@ def main():
     final_video.write_videofile(str(out), fps=FPS, codec="libx264",
                                 audio_codec="aac", preset="medium",
                                 ffmpeg_params=["-movflags", "+faststart", "-pix_fmt", "yuv420p"])
+    # 释放素材句柄：段数多时 moviepy 的解码器/内存会线性涨，写出完就可以关了
+    for c in raw_clips:
+        try: c.close()
+        except Exception: pass
+    try: final_video.close()
+    except Exception: pass
 
     # 人声闪避 BGM：sidechaincompress——以原声为 sidechain，说话时压低 BGM，
     # 停顿时回升。参考 FFmpeg 官方 sidechaincompress + 实测参数 ratio=8/release=300ms。

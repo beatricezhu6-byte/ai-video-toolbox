@@ -131,7 +131,9 @@
 - **CLIP 分类必须用互斥类别 + 多帧投票。** 标签语义重叠（扫码/付款/递手机都是"手+手机"）会让分数挤在一起、argmax 随机偏——已踩过。每类突出不同物体/动作，每段抽 5 帧逐帧算相似度再平均。
 - **模棱两可的画面不许只判一类。** top 类别分数差很小时，保留全量类别分数做多标签匹配，让画面能响应任一相近意图。
 - **transformers 5.x 的 `get_*_features` 返回 ModelOutput，要取 `.pooler_output`** 才能当特征向量用（直接 norm 会报错）。
-- **工作台禁止在持 `state_lock` 时调用 `log()`。** log 自己也拿同一把不可重入锁，第二个点击的线程会自锁、整个轮询停摆、只能杀进程。判重和"有任务在跑"提示放锁外，进锁只做状态设置+双重检查。改调度后必须实测"运行中连点两个任务，/api/status 仍在 1s 内返回"。
+- **工作台禁止在持 `state_lock` 时调用 `log()`。** log 自己也拿同一把不可重入锁，任何锁内 log（判重、停止分支、错误分类）都会让线程自锁、整个轮询停摆、只能杀进程。判重和"有任务在跑"提示放锁外，进锁只做状态设置+双重检查。要 log 先在锁内取标志、出锁再打。改调度后必须实测"运行中连点两个任务、点停止后 /api/status 仍在 1s 内返回"——停止分支的锁内 log 曾让全服务卡死，与判重死锁同一形态。
+- **停止任务必须杀整棵进程树，不是只 terminate 主进程。** 脚本会再起 ffmpeg/python 子进程并继承 stdout 管道，只杀主进程时 `for line in p.stdout` 收不到 EOF、run_task 卡住、running 永远 True。Windows 用 `taskkill /PID <pid> /T /F`（非 Windows 用 terminate）。停止后确认 running=False、result=fail、archive=None、日志有「不归档」，且服务能连续响应。
+- **前后端任务映射必须由同一份英文 kind 驱动。** logIds/statIds/archive_map/names 手工维护四份中文映射必然漂移（publish 落到错日志框、中文名查不到 badge）。统一注册表按 kind 查；用时在任务完成时冻结，别让"已归档 用时"一直涨。
 - **本地 HTTP 服务也要防 CSRF 和路径穿越。** POST 只收 `application/json` + 校验 Host；rename/delete 先 resolve 确认仍在 projects 内、拒绝 `..` 和分隔符；openfolder 走白名单。前端拼文件名先 `JSON.stringify` 再 HTML 转义，别用单引号套 onclick——含引号的名字会提前闭合 JS 或执行脚本。
 - **VLOG 多段原声只取 `final_video.audio`。** 各段 `p.audio` 的 start 都是 0，直接 CompositeAudioClip 会把多段原声全叠在 0 秒、播过最长单段就静音。受控 440/880Hz 验证：前段只有 440、后段只有 880 才算对。
 - **一键出片必须校验返回码 + 产物 freshness，失败就 return 1。** 不看 returncode、只看旧成片还在，就会"假成功"；必须确认产物 mtime 晚于任务开始且非空，只打一次 OK。投料口遍历规则（one_click 的 rglob 与 vlog_make 的 WB_RECURSE）必须一致，否则认出子夹素材却报"没有视频"。

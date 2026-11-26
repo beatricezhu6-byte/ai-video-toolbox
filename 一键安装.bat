@@ -58,5 +58,9 @@ echo.
 echo [Done] Running environment check...
 ".venv\Scripts\python.exe" check_env.py
 echo.
+echo [Done] Running built-in regression tests...
+".venv\Scripts\python.exe" _test_kwcut.py
+".venv\Scripts\python.exe" test_qc_script.py
+echo.
 echo Setup finished. Double click "启动工作台.vbs" to start.
 pause

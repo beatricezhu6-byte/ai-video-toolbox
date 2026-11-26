@@ -11,25 +11,25 @@ echo  ============================================
 echo         AI Video Toolbox
 echo  ============================================
 echo.
-echo    9  WORKBENCH  visual UI - open in browser  (RECOMMENDED)
+echo    1  工作台网页版（推荐：浏览器操作，不用命令行）
 echo.
-echo    6  VLOG mode   clips -^> video (vertical/horizontal) + BGM + transition
-echo    1  Remove silence      auto-editor
-echo    2  Cut by subtitle     ONE-CLICK
-echo    3  Cut by subtitle     manual edit
-echo    5  MIX CUT   script + footage = video with voice-over
-echo    4  Open help (HTML)
-echo    0  Exit
+echo    2  素材出 VLOG（保留原声+配乐+转场；横素材出横屏、竖素材出竖屏）
+echo    3  去静音（自动删掉没说话的片段）
+echo    4  按字幕剪辑·一键
+echo    5  按字幕剪辑·手动
+echo    6  文案成片（文案+素材=带配音字幕的视频）
+echo    7  打开使用说明
+echo    0  退出
 echo.
-set /p choice=  Choose (9/6/1/2/3/5/4/0):
+set /p choice=  请选择 (1/2/3/4/5/6/7/0):
 
-if "%choice%"=="9" goto WB
-if "%choice%"=="6" goto VLOG
-if "%choice%"=="1" goto AE
-if "%choice%"=="2" goto AC1
-if "%choice%"=="3" goto ACM
-if "%choice%"=="5" goto MIX
-if "%choice%"=="4" goto HELP
+if "%choice%"=="1" goto WB
+if "%choice%"=="2" goto VLOG
+if "%choice%"=="3" goto AE
+if "%choice%"=="4" goto AC1
+if "%choice%"=="5" goto ACM
+if "%choice%"=="6" goto MIX
+if "%choice%"=="7" goto HELP
 if "%choice%"=="0" exit /b
 goto MENU
 

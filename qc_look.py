@@ -78,20 +78,24 @@ def analyze(path, sample=SAMPLE_SEC):
 
     H = np.array(hashes, dtype=bool)
     n = len(H)
-    # 画面重复：时间相隔 >=2s 的两帧，汉明距离 <=5(约8%) 视为近似重复
-    dup_pairs = 0
-    checked = 0
-    dup_time_spots = []
-    for i in range(n):
-        for j in range(i + 1, n):
-            if times[j] - times[i] < 2.0:
-                continue
-            checked += 1
-            d = int(np.count_nonzero(H[i] != H[j]))
-            if d <= 5:
-                dup_pairs += 1
-                if len(dup_time_spots) < 8:
-                    dup_time_spots.append((round(times[i], 1), round(times[j], 1)))
+    # 画面重复：时间相隔 >=2s 的两帧，汉明距离 <=5(约8%) 视为近似重复。
+    # 用 numpy 批量算两两汉明距离，替代 Python O(n²) 双重循环——长片(几百帧)时后者耗时陡增。
+    times_a = np.array(times)
+    time_ok = (times_a[None, :] - times_a[:, None] >= 2.0)   # j 比 i 晚 2s 以上
+    iu = np.triu_indices(n, 1)                              # 只看上三角，避免重复对
+    valid = time_ok[iu]
+    ii, jj = iu[0][valid], iu[1][valid]
+    checked = len(ii)
+    if checked:
+        dvec = np.count_nonzero(H[ii] != H[jj], axis=1)
+        dup_mask = dvec <= 5
+        dup_pairs = int(dup_mask.sum())
+        spots_i, spots_j = ii[dup_mask], jj[dup_mask]
+        dup_time_spots = [(round(float(times[k]), 1), round(float(times[m]), 1))
+                          for k, m in zip(spots_i[:8], spots_j[:8])]
+    else:
+        dup_pairs = 0
+        dup_time_spots = []
     dup_ratio = dup_pairs / checked if checked else 0.0
 
     # 镜头节奏：运动量突变(>均值*2.2 且 >6)视为切点

@@ -31,6 +31,7 @@ state = {
 }
 state_lock = threading.Lock()
 _md5_cache = {}   # list_outputs 的 md5 缓存，按 (路径,大小,mtime) 命中，避免每次全库扫
+_current_proc = {"p": None, "stop": False}   # 当前子进程 & 用户点停止的标志
 
 
 def log(line):
@@ -79,6 +80,9 @@ def run_task(cmd, task_name, extra_env=None, context=None):
                      ("文案成片", "mixcut/script_final.mp4")):
         _p = ROOT / _rel
         _src_before[_n] = _p.stat().st_mtime if _p.exists() else None
+    with state_lock:
+        _current_proc["p"] = None
+        _current_proc["stop"] = False
     try:
         p = subprocess.Popen(
             cmd, cwd=str(ROOT), env=env,
@@ -86,6 +90,8 @@ def run_task(cmd, task_name, extra_env=None, context=None):
             text=True, encoding="utf-8", errors="replace",
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
+        with state_lock:
+            _current_proc["p"] = p
         # 常见报错 -> 人话提示
         err_hints = [
             ("NoAudioReceived", "配音服务临时不可用，已自动切换本地语音"),
@@ -95,8 +101,11 @@ def run_task(cmd, task_name, extra_env=None, context=None):
             ("[拦截]", "文案定位体检没过——疑似写成招商稿了，请看日志改文案"),
             ("文案定位体检没过", "文案定位体检没过——疑似写成招商稿了，请改文案再出片"),
             ("画面读取失败", "有个素材视频打不开，已跳过该段"),
-            ("ffmpeg", "视频处理出错，请检查素材格式"),
         ]
+        # "ffmpeg" 单独判断：只在真正报错行（含 Error/failed/Invalid 等）才提示。
+        # 以前 err_hints 里放 ("ffmpeg",...) 子串，连 "ffmpeg_libass.exe ..." 命令行、
+        # MoviePy 正常写出的日志都被贴"视频处理出错"——成功片也报错误提示。
+        _ERR_WORDS = ("error", "failed", "invalid", "cannot", "no such file", "unsupported")
         hinted = set()
         made = {"path": None}   # 本次任务实际产物路径（从 [OK] 行抓），验收用它而非"最新文件"
         for line in p.stdout:
@@ -115,6 +124,10 @@ def run_task(cmd, task_name, extra_env=None, context=None):
                     if key in s and key not in hinted:
                         log("  → " + hint)
                         hinted.add(key)
+                if ("ffmpeg" in s.lower() and any(w in s.lower() for w in _ERR_WORDS)
+                        and "ffmpeg" not in hinted):
+                    log("  → 视频处理出错，请检查素材格式")
+                    hinted.add("ffmpeg")
         p.wait()
         with state_lock:
             state["returncode"] = p.returncode
@@ -129,6 +142,13 @@ def run_task(cmd, task_name, extra_env=None, context=None):
         src = archive_map.get(task_name)
         # 退出码1常是 moviepy 收尾删临时文件被拦，成片已写完——按文件有效判断
         ok = p.returncode == 0 or (src and (ROOT / src).exists() and (ROOT / src).stat().st_size > 100000)
+        # 用户主动停止：即便留下了旧片/半成品也绝不归档
+        # 注意：log() 内部要拿 state_lock，绝不能在 with state_lock 内调用（不可重入锁会自锁）。
+        with state_lock:
+            stopped = _current_proc["stop"]
+        if stopped:
+            ok = False
+            log("[停止] 不归档")
         # 关键：即使文件有效，也必须是本次任务重写过的（mtime 晚于任务开始），
         # 否则脚本中途失败时会把旧片当新成果归档（曾导致改了文案却出片不变）。
         if ok and src:
@@ -210,7 +230,9 @@ def run_task(cmd, task_name, extra_env=None, context=None):
         if not ok:
             try:
                 import batch
-                err_cls, err_msg = batch.classify("\n".join(state["logs"][-60:]))
+                with state_lock:
+                    recent = list(state["logs"][-60:])   # 锁内读，别在锁外读共享列表
+                err_cls, err_msg = batch.classify("\n".join(recent))
                 log(f"[错误分类] {err_cls}：{err_msg}")
             except Exception:
                 pass
@@ -222,7 +244,13 @@ def run_task(cmd, task_name, extra_env=None, context=None):
                              "error_class": err_cls, "error_msg": err_msg, "ok": ok}
         log(f"[完成] {'成功' if ok else '失败'}")
     except Exception as e:
-        log(f"[X] 启动失败: {e}")
+        # traceback 里全是路径栈，用户看不懂。提取最后一行有意义的话 + 下一步提示。
+        import traceback
+        tb = traceback.format_exc()
+        last = next((ln.strip() for ln in reversed(tb.splitlines())
+                     if ln.strip() and not ln.strip().startswith("File ")), str(e))
+        log(f"[X] 启动失败：{last[:150]}")
+        log("  → 可到「工具」页看详细日志；若是路径问题，检查填的路径是否正确")
     finally:
         with state_lock:
             state["running"] = False
@@ -282,8 +310,12 @@ def verify_video(path):
     """用 ffmpeg 探测成片：时长>1秒、视频流+音频流齐全。返回 (是否合格, 说明)。"""
     import re
     ff = ROOT / "ffmpeg_libass.exe"
-    if not ff.exists() or not Path(path).exists():
-        return False, "文件不存在"
+    # 分开判断：缺 ffmpeg 是环境问题（要先装/下载 ffmpeg_libass.exe），
+    # 不是成片坏了。以前两者都报"文件不存在"，把环境问题误判成成片问题。
+    if not ff.exists():
+        return False, "缺 ffmpeg_libass.exe（环境问题，请先下载完整版 ffmpeg）"
+    if not Path(path).exists():
+        return False, "成片文件不存在"
     try:
         r = subprocess.run([str(ff), "-i", str(path)], stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True, encoding="utf-8",
@@ -361,11 +393,14 @@ def list_outputs():
             if "_无字幕" in p.name:
                 continue
             stat = p.stat()
+            ns = p.with_name(p.stem + "_无字幕.mp4")
             out.append({
                 "name": p.name, "folder": "projects", "path": str(p),
                 "size": round(stat.st_size / 1048576, 1),
                 "time": time.strftime("%m-%d %H:%M", time.localtime(stat.st_mtime)),
+                "ts": stat.st_mtime,   # 排序用真实时间戳（字符串跨年会错乱）
                 "url": f"/video/projects/{p.name}",
+                "nosub": f"/video/projects/{ns.name}" if ns.is_file() else None,
             })
             seen.add(_md5(p))
     # 当前最新：内容和归档重复的不再单列（同一条片只显示一次）
@@ -382,13 +417,17 @@ def list_outputs():
                 continue
             seen.add(h)
             stat = f.stat()
+            ns = f.with_name(f.stem + "_无字幕.mp4")
             out.append({
                 "name": name + " (最新)", "folder": folder, "path": str(f),
                 "size": round(stat.st_size / 1048576, 1),
                 "time": time.strftime("%m-%d %H:%M", time.localtime(stat.st_mtime)),
+                "ts": stat.st_mtime,
                 "url": f"/video/{folder}/{name}",
+                "nosub": f"/video/{folder}/{ns.name}" if ns.is_file() else None,
             })
-    return sorted(out, key=lambda x: x["time"], reverse=True)
+    # 按真实 mtime 排序，不用格式化字符串（跨年时 "12-31" > "01-01" 会把旧片排前面）
+    return sorted(out, key=lambda x: x.get("ts", 0), reverse=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -463,17 +502,33 @@ class Handler(BaseHTTPRequestHandler):
         path = u.path
         if path in ("/", "/index.html"):
             self._file(ROOT / "workbench.html", "text/html; charset=utf-8")
+        elif path == "/api/health":
+            # 轻量环境自检：只查关键文件/依赖是否就绪，首页指示灯用。
+            # 不跑 check_env 全量（那是安装时用的，慢）。
+            miss = []
+            if not (ROOT / "ffmpeg_libass.exe").exists():
+                miss.append("ffmpeg")
+            if not (ROOT / ".venv/Scripts/python.exe").exists():
+                miss.append("Python环境")
+            for mod in ("moviepy", "numpy", "cv2", "PIL"):
+                try:
+                    __import__(mod)
+                except Exception:
+                    miss.append(mod)
+            self._json({"ok": not miss, "missing": miss})
         elif path == "/api/status":
+            # 锁内只拷快照，锁外再写 socket——慢客户端/网络阻塞不能拖住其它请求和任务线程。
             with state_lock:
-                self._json({
+                snap = {
                     "running": state["running"], "task": state["task"],
-                    "logs": state["logs"][-80:], "returncode": state["returncode"],
+                    "logs": list(state["logs"][-80:]), "returncode": state["returncode"],
                     "result": state["result"], "archive": state["archive"],
                     "error_class": (state["last"] or {}).get("error_class"),
                     "error_msg": (state["last"] or {}).get("error_msg"),
                     "elapsed": round((state["end"] or time.time()) - state["start"], 1) if state["start"] else 0,
-                    "stamp": state["start"],   # 前端用来判断是不是同一次任务，完成回调只处理一次
-                })
+                    "stamp": state["start"],
+                }
+            self._json(snap)
         elif path == "/api/clips":
             q = parse_qs(u.query)
             folder = q.get("folder", ["vlog/clips"])[0]
@@ -651,7 +706,7 @@ class Handler(BaseHTTPRequestHandler):
                     _vidx = ROOT / "vision_index.json"
                 if _vidx.exists():
                     extra_env["WB_VISION_INDEX"] = str(_vidx)
-                    print(f"[视觉索引] 用 {_vidx}")
+                    log(f"[视觉索引] 用 {_vidx}")   # pythonw 下 print 无控制台，写进前端日志
             # 文案场景：写进 script.txt 第一行（保留其余内容）
             if kind == "mix" and params.get("scene"):
                 sf = ROOT / "mixcut/script.txt"
@@ -675,6 +730,31 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=run_task,
                              args=(cmds[kind], names[kind], extra_env, context), daemon=True).start()
             self._json({"ok": True})
+        elif path == "/api/stop":
+            # 用户点"停止"：标记并终止当前子进程。子进程被杀后 run_task 会走失败分支，
+            # 因结果不是 ok 且产物未重写，不会归档半成品。
+            with state_lock:
+                running = state["running"]
+                p = _current_proc["p"]
+                if running and p is not None:
+                    _current_proc["stop"] = True
+            if not running or p is None:
+                self._json({"ok": False, "msg": "当前没有正在运行的任务"}, 400)
+                return
+            try:
+                # 必须杀整棵进程树：脚本会再起 ffmpeg/python 子进程，它们继承了 stdout 管道。
+                # 只 terminate 主进程，管道不关，run_task 会卡在 for line in p.stdout。
+                import platform
+                if platform.system() == "Windows":
+                    subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+                else:
+                    p.terminate()
+                log("[停止] 用户中止任务，不归档半成品")
+                self._json({"ok": True})
+            except Exception as e:
+                self._json({"ok": False, "msg": str(e)}, 400)
+            return
         elif path == "/api/retry":
             last = state["last"]
             if not last or last.get("ok") or last.get("error_class") != "retryable":

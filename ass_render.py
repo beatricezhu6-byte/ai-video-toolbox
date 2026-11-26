@@ -46,9 +46,13 @@ BOLD = -1
 
 
 def time_to_ass(t):
-    """秒 -> ASS 时间 H:MM:SS.cc"""
-    h = int(t // 3600); m = int(t % 3600 // 60); s = t % 60
-    return f"{h}:{m:02d}:{s:05.2f}"
+    """秒 -> ASS 时间 H:MM:SS.cc。先按百分秒取整再分解，
+    避免 59.999 四舍五入成 0:00:60.00（ASS 非法时间）。"""
+    cs = int(round(max(0.0, float(t)) * 100))   # 总百分秒
+    h, cs = divmod(cs, 360000)
+    m, cs = divmod(cs, 6000)
+    s, c = divmod(cs, 100)
+    return f"{h}:{m:02d}:{s:02d}.{c:02d}"
 
 
 def parse_marked(text):

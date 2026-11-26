@@ -60,19 +60,26 @@ def find_keyword(text):
     hits = []
     for kw in KEYWORDS:
         pos = text.find(kw)
-        if pos >= 0 and kw not in STOP:
-            # 长词优先；长度相同时取句中靠前的词（主题词一般在前）。
-            # 存 -pos：max 会挑 pos 最小的，即最靠前那个。
-            # 之前直接存 pos，同长度会挑最靠后的——"美甲新品上线，预约享优惠"
-            # 就标成了"优惠"而不是"美甲"。
-            hits.append((len(kw), -pos, kw))
+        if pos < 0 or kw in STOP:
+            continue
+        # 词边界保护：纯子串会把"服务器"里的"服务"单独标红（【服务】器）。
+        # 命中词左右若还有字能和它拼成更长的词库词/常见词，就跳过这个短命中。
+        left = text[pos - 1] if pos > 0 else ""
+        right = text[pos + len(kw)] if pos + len(kw) < len(text) else ""
+        if left and right and any((left + kw) in k or (kw + right) in k for k in KEYWORDS):
+            continue
+        if right and (kw + right) in ("服务器", "服务区", "收款码", "付款码", "二维码"):
+            continue
+        # 长词优先；长度相同时取句中靠前的词（主题词一般在前）。
+        # 存 -pos：max 会挑 pos 最小的，即最靠前那个。
+        hits.append((len(kw), -pos, kw))
     if hits:
         _, negpos, kw = max(hits)
         pos = -negpos
         return kw, pos, pos + len(kw)
-    # 词库没命中：找数字+量词短语（如"每万元""3秒"）
+    # 词库没命中：找数字+量词短语。以前 \d+ 只标"3"不标"3秒"，标红半截数字没意义。
     import re
-    m = re.search(r"\d+|每万元|次日|一单", text)
+    m = re.search(r"\d+(?:\.\d+)?(?:秒|分钟|小时|天|元|万|块|单|次|个|%|％)?|每万元|次日|一单", text)
     if m:
         return m.group(0), m.start(), m.end()
     return None

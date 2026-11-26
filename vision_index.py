@@ -113,14 +113,22 @@ def main():
         print("[X] 不是文件夹:", folder)
         sys.exit(1)
 
-    # 已有索引且非重建：直接提示
+    clips = sorted(p for p in folder.iterdir() if p.suffix.lower() in VIDEO_EXT)
+
+    # 已有索引且非重建：对比当前素材与索引文件列表。
+    # 以前见索引就跳过，往素材夹里新增视频后永远不进索引，配对时漏掉新素材。
     if out_path.exists() and not rebuild:
         old = json.loads(out_path.read_text(encoding="utf-8"))
-        if old.get("items"):
-            print(f"[跳过] 已有索引 {out_path}（{len(old['items'])} 段）。要重算加 --rebuild")
+        old_files = {it["file"] for it in old.get("items", [])}
+        cur_files = {p.name for p in clips}
+        added = cur_files - old_files
+        removed = old_files - cur_files
+        if old.get("items") and not added and not removed:
+            print(f"[跳过] 已有索引 {out_path}（{len(old['items'])} 段），素材无变化。要强制重算加 --rebuild")
             return
-
-    clips = sorted(p for p in folder.iterdir() if p.suffix.lower() in VIDEO_EXT)
+        if added or removed:
+            print(f"[i] 素材有变化（新增 {len(added)} / 移除 {len(removed)} 段），自动重建索引")
+            rebuild = True
     if not clips:
         print("[X] 文件夹里没有视频")
         sys.exit(1)

@@ -112,13 +112,24 @@ def main():
     if not src.exists() or not FF.exists():
         print("[X] 成片或 ffmpeg 不存在")
         return 1
-    rest = [a for a in args if not a.startswith("--")]
+    # 先把 --ass 的值摘出来，再把剩余的非选项参数当位置参数。
+    # 以前 rest 只过滤 -- 开头的项，--ass 的值（一个 .ass 路径）会被当成 out_dir 位置参数。
+    ass = None
+    positional = []
+    skip = False
+    for idx, a in enumerate(args):
+        if skip:
+            skip = False
+            continue
+        if a == "--ass":
+            ass = args[idx + 1] if idx + 1 < len(args) else None
+            skip = True
+            continue
+        if not a.startswith("--"):
+            positional.append(a)
+    rest = positional
     out_dir = Path(rest[1]) if len(rest) > 1 else src.with_name(src.stem + "_发布包")
     out_dir.mkdir(parents=True, exist_ok=True)
-    ass = None
-    if "--ass" in args:
-        i = args.index("--ass")
-        ass = args[i + 1] if i + 1 < len(args) else None
 
     # 时长
     info = _ff(["-i", str(src)], timeout=30).stdout
@@ -138,13 +149,17 @@ def main():
     copy = make_copy(src, out_dir, ass, made)
     print(f"  [OK] 文案: {copy}")
 
-    # ZIP 打包
+    # ZIP 打包：只打本次生成的文件。以前扫整个 out_dir，上次留下的旧 mp4 也被打进包，
+    # 客户拿到一堆不是这次的素材；"w" 模式已经是重建覆盖，问题在于打包了目录旧文件。
     import zipfile
     zpath = out_dir.with_name(out_dir.name + ".zip")
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in out_dir.iterdir():
+        for name in made:
+            f = out_dir / name
             if f.is_file():
                 z.write(f, f.name)
+        if ass and Path(ass).is_file():
+            z.write(ass, Path(ass).name)
     print(f"[OK] 发布包完成: {out_dir} / ZIP {zpath.name}")
     return 0
 

@@ -29,9 +29,16 @@ LUFS_FAIL_TOL = 3.0   # 偏离超过 3 LU 判 FAIL（门禁不能只 warn 还报
 
 
 def _ff(args, timeout=120):
-    return subprocess.run([str(FF)] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                          creationflags=subprocess.CREATE_NO_WINDOW if __import__("os").name == "nt" else 0).stdout
+    # ffmpeg 卡死/超时不能抛 traceback 把整个 QC 打崩——返回带标记的空输出，
+    # 各 check_* 读不到结果会自然判 fail/warn，报告里还能看到原因。
+    try:
+        return subprocess.run([str(FF)] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                              creationflags=subprocess.CREATE_NO_WINDOW if __import__("os").name == "nt" else 0).stdout
+    except subprocess.TimeoutExpired:
+        return f"[FFMPEG_TIMEOUT] 超过 {timeout}s 未响应"
+    except Exception as e:
+        return f"[FFMPEG_ERROR] {str(e)[:120]}"
 
 
 def check_structure(path):
