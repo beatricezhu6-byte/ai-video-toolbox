@@ -224,6 +224,36 @@ def _plain_sub(v, line, tmp, i, dur):
         size=(OUT_W, OUT_H))
 
 
+def _merge_ass(segments, out_path):
+    """把分段 ASS（各从 0 起）按各段起点平移时间戳，合并成一份全片 ASS。
+    供 QC 字幕门禁读取：查相邻 cue 是否重叠、是否有多行（用户硬规格单行）。"""
+    from ass_render import time_to_ass
+    header, events = None, []
+    for seg_path, start in segments:
+        txt = Path(seg_path).read_text(encoding="utf-8", errors="replace")
+        lines = txt.splitlines()
+        if header is None:
+            # 头部取第一段到 [Events] 的 Format 行为止（字体/样式/安全区全套）
+            cut = next((i for i, l in enumerate(lines) if l.startswith("Dialogue:")), len(lines))
+            header = "\n".join(lines[:cut])
+        for l in lines:
+            if not l.startswith("Dialogue:"):
+                continue
+            parts = l.split(",", 9)
+            if len(parts) < 10:
+                continue
+            for idx in (1, 2):  # Start / End
+                t = parts[idx].strip()
+                try:
+                    h, m, s = t.split(":")
+                    parts[idx] = time_to_ass(int(h) * 3600 + int(m) * 60 + float(s) + start)
+                except Exception:
+                    pass
+            events.append(",".join(parts))
+    Path(out_path).write_text((header or "") + "\n" + "\n".join(events) + "\n",
+                              encoding="utf-8")
+
+
 def main():
     if len(sys.argv) < 3:
         print("Usage: python mix_cut.py <script.txt> <clips_dir> [shunxu|zhineng]")
@@ -271,10 +301,21 @@ def main():
         head = raw_lines[0]
         if head.startswith("#场景="):
             scene_name = head.split("=", 1)[1].strip()
-            print(f"字幕场景: {scene_name}")
+            import 字幕样式配置 as _subcfg
+            if scene_name and scene_name not in _subcfg.SCENES:
+                print(f"  [警告] #场景={scene_name} 不是合法场景，合法值：{','.join(_subcfg.SCENES)}；按模板默认处理")
+                scene_name = None
+            elif scene_name:
+                print(f"字幕场景(单条覆盖): {scene_name}")
         elif head.startswith("#玩法="):
             style_name = head.split("=", 1)[1].strip()
-            print(f"字幕玩法: {style_name}")
+            # 白名单校验：非法玩法值不静默落到默认（那样关键词高亮会失效却没人知道）
+            import 字幕样式配置 as _subcfg
+            if style_name and style_name not in _subcfg.STYLES:
+                print(f"  [警告] #玩法={style_name} 不是合法玩法，合法值：{','.join(_subcfg.STYLES)}；按模板默认处理")
+                style_name = None
+            elif style_name:
+                print(f"字幕玩法(单条覆盖): {style_name}")
         elif head.startswith("#用途="):
             print(f"用途标记: {head.split('=', 1)[1].strip()}（跳过招商体检）")
         raw_lines = raw_lines[1:]
@@ -364,6 +405,7 @@ def main():
     shot_plan = []   # 镜头决策表：每句的意图/素材/时间，供成片自检画面配对
     timeline = 0.0
     tts_failed = []   # 配音失败的句号——有缺句就不能出片归档（否则成片缺内容还报成功）
+    ass_segments = []  # (分段ass路径, 该段在成片里的起点秒)——合并成全片ASS供QC验收字幕
 
     for i, line in enumerate(lines):
         import ass_render
@@ -389,13 +431,31 @@ def main():
         # 不走语义配对（否则会把客户明确指定的画面覆盖掉）。
         explicit = shot_hints[i] if i < len(shot_hints) else ""
         if explicit:
-            idx = next((k for k, c in enumerate(clips) if explicit in c.name), None)
+            # 显式 #画面= 是客户的画面意图。先用视觉索引按"画面类别"匹配（认画面不认文件名）；
+            # 没有索引时才用词要素匹配文件名兜底（整句子串 in 文件名会因写长句全落空，
+            # 所以拆成 |/,/空格/顿号 分词、任一词命中即可）。都不中则明确告警。
+            idx = None
+            if vindex:
+                try:
+                    import vision_match
+                    picked = vision_match.match(explicit, vindex,
+                                                [clips[k].name for k in used],
+                                                [c.name for c in clips])
+                    if picked:
+                        idx = next((k for k, c in enumerate(clips) if c.name == picked), None)
+                except Exception:
+                    pass
+            if idx is None:
+                import re as _re
+                words = [w for w in _re.split(r"[|/,，、\s]+", explicit) if len(w) >= 2]
+                idx = next((k for k, c in enumerate(clips)
+                            if any(w in c.name for w in words)), None)
             if idx is not None:
                 print(f"       [画面·客户指定] {explicit} -> {clips[idx].name}")
             else:
-                print(f"       [画面·指定未找到] {explicit}，退回自动配对")
+                print(f"       [警告] #画面={explicit} 没匹配到任何素材，本句退回自动配对（请检查素材或改写 #画面=）")
         # 没手写画面时，用画面描述语义配对（确定性规则，看得懂具体场景）
-        if idx is None and not explicit and rule_pairs and i < len(rule_pairs) and rule_pairs[i][0]:
+        if idx is None and rule_pairs and i < len(rule_pairs) and rule_pairs[i][0]:
             picked, ps = rule_pairs[i]
             idx = next((k for k, c in enumerate(clips) if c.name == picked), None)
             if idx is not None:
@@ -487,9 +547,15 @@ def main():
                 ass_render.burn(str(raw), audio_path, line, 0, str(burned),
                                 video_w=OUT_W, video_h=OUT_H,
                                 scene_name=scene_name, style=SUB_STYLE,
-                                template=SUB_TEMPLATE)
+                                template=SUB_TEMPLATE,
+                                style_override=style_name, scene_override=scene_name)
                 final_part = VideoFileClip(str(burned)).subclip(0, dur)
                 video_parts.append(final_part)
+                # 记下这段的字幕 ASS + 起点，稍后合并成全片 ASS 放成片旁，
+                # 否则 QC 字幕检查恒 SKIP（烧录后没有独立 .ass 可查）。
+                seg_ass = Path(str(burned)).with_suffix(".ass")
+                if seg_ass.is_file():
+                    ass_segments.append((seg_ass, shot_plan[-1]["start"]))
             except Exception as e:
                 print(f"  [ASS烧录失败，回退普通字幕] {str(e)[:60]}")
                 video_parts.append(_plain_sub(v, line, tmp, i, dur))
@@ -511,8 +577,18 @@ def main():
     final = final_video.set_audio(final_audio)
 
     out = script_path.with_name(script_path.stem + "_final.mp4")
-    final.write_videofile(str(out), fps=FPS, codec="libx264", audio_codec="aac")
+    final.write_videofile(str(out), fps=FPS, codec="libx264", audio_codec="aac",
+                          ffmpeg_params=["-movflags", "+faststart", "-pix_fmt", "yuv420p"])
     print("[OK] 输出:", out)
+
+    # 合并分段 ASS 成全片字幕文件放成片旁：QC 的字幕门禁（单行/重叠）才有据可查，
+    # 不再因"烧录后无独立 .ass"恒 SKIP。
+    if ass_segments:
+        try:
+            _merge_ass(ass_segments, out.with_suffix(".ass"))
+            print("[OK] 全片字幕表:", out.with_suffix(".ass").name)
+        except Exception as e:
+            print(f"  [ASS合并失败] {str(e)[:60]}")
 
     # 镜头决策表：跟着成片存一份，出片后 QC 自检画面对配用
     import json as _json
@@ -549,7 +625,8 @@ def main():
         from moviepy.editor import concatenate_audioclips as cat_a
         clean_final = clean_video.set_audio(cat_a(audio_parts))
         nosub = out.with_name(out.stem + "_无字幕.mp4")
-        clean_final.write_videofile(str(nosub), fps=FPS, codec="libx264", audio_codec="aac")
+        clean_final.write_videofile(str(nosub), fps=FPS, codec="libx264", audio_codec="aac",
+                                    ffmpeg_params=["-movflags", "+faststart", "-pix_fmt", "yuv420p"])
         print("[OK] 无字幕版:", nosub)
     return 0
 

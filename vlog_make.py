@@ -324,7 +324,7 @@ def normalize_loudness(video_path, target=-14):
 
 
 def main():
-    global VERTICAL, OUT_W, OUT_H
+    global VERTICAL, OUT_W, OUT_H, TRANSITION
     args = sys.argv[1:]
     # EDL 模式：--make-edl（只出决策表）/ --from-edl <json>（只按表渲染）
     make_edl = "--make-edl" in args
@@ -349,6 +349,9 @@ def main():
 
     # EDL：只生成决策表，不渲染（人改完再 --from-edl）
     if make_edl:
+        if not media_dir.is_dir():
+            print(f"[X] 素材文件夹不存在或不是文件夹: {media_dir}")
+            return 1
         import edl as _edl
         files = [p for p in media_dir.iterdir() if p.suffix.lower() in VIDEO_EXT]
         e = _edl.build_from_sources(sorted(files),
@@ -368,7 +371,25 @@ def main():
         if not segs:
             print("[X] 决策表里没有可渲染的片段（keep 全 false 或区间无效）")
             return 1
-        print(f"按决策表渲染: {from_edl} / {len(segs)}段")
+        # 决策表是唯一真相源：方向/转场从表里的 params 读，不被 CLI 位置参数或 settings 覆盖。
+        # 以前表记横屏却按 CLI 竖屏渲染、表里转场没用，改表改不动成片。
+        p = e.get("params") or {}
+        e_orient = str(p.get("orient", "")).lower()
+        if e_orient in ("horizontal", "h", "横屏", "横"):
+            VERTICAL, OUT_W, OUT_H = False, 1920, 1080
+        elif e_orient in ("vertical", "v", "竖屏", "竖"):
+            VERTICAL, OUT_W, OUT_H = True, 1080, 1920
+        if "transition" in p:
+            try:
+                TRANSITION = float(p["transition"])
+            except Exception:
+                pass
+        # 输出文件名随表的方向重算（横屏加 _horizontal，让工作台按名识别）
+        stem, ext = os.path.splitext(out_name)
+        base = stem[:-11] if stem.endswith("_horizontal") else stem
+        out_name = base + ("" if VERTICAL else "_horizontal") + ext
+        out = Path(__file__).parent / "vlog" / out_name
+        print(f"按决策表渲染: {from_edl} / {len(segs)}段 / 方向={'横屏' if not VERTICAL else '竖屏'} / 转场={TRANSITION}s")
     else:
         segs = None
 
@@ -482,8 +503,10 @@ def main():
 
     out.parent.mkdir(parents=True, exist_ok=True)
     print("写出:", out)
+    # +faststart 把 moov 移到文件头（网页/平台首帧秒开）；yuv420p 兼容所有播放器。
     final_video.write_videofile(str(out), fps=FPS, codec="libx264",
-                                audio_codec="aac", preset="medium")
+                                audio_codec="aac", preset="medium",
+                                ffmpeg_params=["-movflags", "+faststart", "-pix_fmt", "yuv420p"])
 
     # 人声闪避 BGM：sidechaincompress——以原声为 sidechain，说话时压低 BGM，
     # 停顿时回升。参考 FFmpeg 官方 sidechaincompress + 实测参数 ratio=8/release=300ms。

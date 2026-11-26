@@ -23,12 +23,14 @@ state = {
     "task": None,
     "logs": [],
     "start": 0,
+    "end": None,
     "returncode": None,
     "result": None,     # ok / fail
     "archive": None,    # 归档文件名
     "last": None,       # 上次任务的 {cmd,name,env,error_class,msg}，供重试
 }
 state_lock = threading.Lock()
+_md5_cache = {}   # list_outputs 的 md5 缓存，按 (路径,大小,mtime) 命中，避免每次全库扫
 
 
 def log(line):
@@ -56,6 +58,7 @@ def run_task(cmd, task_name, extra_env=None, context=None):
         state["task"] = task_name
         state["logs"] = []
         state["start"] = time.time()
+        state["end"] = None      # 完成时冻结用时，别让"已归档 用时"一直涨
         state["returncode"] = None
         state["result"] = None
         state["archive"] = None
@@ -167,12 +170,23 @@ def run_task(cmd, task_name, extra_env=None, context=None):
                                        params=ctx.get("params"))
                 except Exception:
                     pass
-                # 无字幕版一起归档（同切点）
+                # 无字幕版一起归档（同切点）——必须本次生成，不能拿上一次的固定名旧片。
+                # 以前只判断存在，脚本中途失败时旧的 _无字幕.mp4 会被当本次产物归档。
                 nosub = f.with_name(f.stem + "_无字幕.mp4")
-                if nosub.is_file():
+                t_start = state["start"]
+                if (nosub.is_file() and nosub.stat().st_size > 100000
+                        and nosub.stat().st_mtime > t_start + 0.5):
                     ndst = dst.with_name(dst.stem + "_无字幕.mp4")
                     shutil.copy2(str(nosub), str(ndst))
                     log(f"[归档] 无字幕版 {ndst.name}")
+                elif nosub.is_file():
+                    log("[归档跳过] 无字幕版不是本次生成，不归档旧文件")
+                # 全片字幕表一起归档：QC 字幕门禁（单行/重叠）要按成片名找到同名 .ass
+                assf = f.with_suffix(".ass")
+                if assf.is_file():
+                    adst = dst.with_suffix(".ass")
+                    shutil.copy2(str(assf), str(adst))
+                    log(f"[归档] 字幕表 {adst.name}")
                 # 镜头决策表一起归档：画面对配自检要按成片名找到它
                 plan = f.with_name(f.stem + "_镜头表.json")
                 if plan.is_file():
@@ -202,6 +216,7 @@ def run_task(cmd, task_name, extra_env=None, context=None):
                 pass
         with state_lock:
             state["result"] = "ok" if ok else "fail"
+            state["end"] = time.time()   # 冻结用时
             state["last"] = {"cmd": cmd, "name": task_name, "env": extra_env,
                              "context": context,
                              "error_class": err_cls, "error_msg": err_msg, "ok": ok}
@@ -321,12 +336,20 @@ def list_outputs():
     改成按 md5 精确比对，一条片只显示一次。
     """
     import hashlib
+    # 缓存：成片不动就不重复算 md5（每次任务完成/打开成片库都会调这里，全库流式哈希很慢）
+    global _md5_cache
     def _md5(p):
+        st = p.stat()
+        key = (str(p), st.st_size, st.st_mtime)
+        if key in _md5_cache:
+            return _md5_cache[key]
         h = hashlib.md5()
         with p.open("rb") as fh:
             for chunk in iter(lambda: fh.read(1 << 20), b""):
                 h.update(chunk)
-        return h.hexdigest()
+        val = h.hexdigest()
+        _md5_cache[key] = val
+        return val
 
     out = []
     seen = set()
@@ -381,16 +404,59 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _file(self, path, content_type):
+        """流式发文件（64KB 分块，不整段读进内存）+ 完整 Range 支持。
+        Range 三种形式都解析：bytes=start-end / start- / -N(后缀)。
+        成片可能几百 MB，read_bytes 一次吞进内存 + 每张卡 preload 会 OOM；
+        拖动进度条发 Range 时以前还会把整段发完（Content-Range 说 0-99 却给全片）。"""
         if not path.exists():
             self.send_error(404)
             return
-        data = path.read_bytes()
-        self.send_response(200)
+        size = path.stat().st_size
+        start, end = 0, size - 1
+        range_hdr = self.headers.get("Range", "")
+        is_range = False
+        if range_hdr.startswith("bytes="):
+            spec = range_hdr[6:].strip()
+            try:
+                if "," in spec:      # 多段不支持，按单段第一区间处理
+                    spec = spec.split(",")[0].strip()
+                if "-" in spec:
+                    a, b = spec.split("-", 1)
+                    if a.strip() == "":            # bytes=-N 后缀
+                        n = int(b)
+                        if n > 0:
+                            start = max(0, size - n)
+                            end = size - 1
+                            is_range = True
+                    else:
+                        start = int(a)
+                        end = int(b) if b.strip() else size - 1
+                        start = max(0, min(start, size - 1))
+                        end = min(end, size - 1)
+                        if end >= start:
+                            is_range = True
+            except Exception:
+                is_range = False
+        length = end - start + 1
+        self.send_response(206 if is_range else 200)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
         self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        if is_range:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            with path.open("rb") as fh:
+                fh.seek(start)
+                left = length
+                while left > 0:
+                    chunk = fh.read(min(65536, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass   # 客户端关掉预览/拖动进度条，属正常，不算错误
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -405,7 +471,7 @@ class Handler(BaseHTTPRequestHandler):
                     "result": state["result"], "archive": state["archive"],
                     "error_class": (state["last"] or {}).get("error_class"),
                     "error_msg": (state["last"] or {}).get("error_msg"),
-                    "elapsed": round(time.time() - state["start"], 1) if state["start"] else 0,
+                    "elapsed": round((state["end"] or time.time()) - state["start"], 1) if state["start"] else 0,
                     "stamp": state["start"],   # 前端用来判断是不是同一次任务，完成回调只处理一次
                 })
         elif path == "/api/clips":
@@ -465,23 +531,7 @@ class Handler(BaseHTTPRequestHandler):
                 folder, name = parts
                 f = ROOT / folder / unquote(name)
                 if f.is_file() and ROOT in f.resolve().parents:
-                    # 支持 Range（视频拖动进度条）
-                    rng = self.headers.get("Range")
-                    data = f.read_bytes()
-                    if rng:
-                        try:
-                            start = int(rng.split("=")[1].split("-")[0])
-                            chunk = data[start:]
-                            self.send_response(206)
-                            self.send_header("Content-Type", "video/mp4")
-                            self.send_header("Content-Range", f"bytes {start}-{len(data)-1}/{len(data)}")
-                            self.send_header("Content-Length", str(len(chunk)))
-                            self.end_headers()
-                            self.wfile.write(chunk)
-                            return
-                        except Exception:
-                            pass
-                    self._file(f, "video/mp4")
+                    self._file(f, "video/mp4")   # 流式 + Range 统一在 _file 处理
                 else:
                     self.send_error(404)
             else:

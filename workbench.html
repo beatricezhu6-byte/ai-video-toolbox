@@ -446,8 +446,24 @@ function renderAssetLib(){
   }).join('');
   $('libFolders').innerHTML=html||'<div class="empty">还没有素材</div>';
 }
-const logIds={oneclick:'elog',vlog_v:'vloglog',vlog_h:'vloglog',mix:'mlog',batch:'mlog',silence:'tlog',autocut:'tlog',writer:'mlog',auto_vlog:'vloglog',edl_make:'vloglog',edl_render_v:'vloglog',edl_render_h:'vloglog',filler:'tlog',qc:'tlog',qc_look:'tlog',qc_pair:'tlog',qc_script:'tlog',shots:'tlog',publish:'vloglog',vlog_sub:'tlog',placard:'tlog',vision:'tlog'};
-const statIds={vlog_v:'vstat',vlog_h:'vstat',mix:'mstat',batch:'mstat',silence:'tstat',autocut:'tstat',writer:'mstat',auto_vlog:'vstat',edl_make:'vstat',edl_render_v:'vstat',edl_render_h:'vstat',filler:'tstat',qc:'tstat',qc_look:'tstat',qc_pair:'tstat',qc_script:'tstat',shots:'tstat',publish:'vstat'};
+// 统一任务注册表：每个 kind 对应它所在页面的日志框/状态条/用时条。
+// 四页：elog(新手) / vloglog(VLOG) / mlog(文案) / tlog(工具)。
+// 以前 publish→vloglog 把日志写到 VLOG 页、statIds 缺项兜底写新手页、用时拿中文名比英文——都源于这里没集中定义。
+const TASKS={
+  oneclick:{log:'elog',stat:'estat',el:'etask'},
+  vlog_v:{log:'vloglog',stat:'vstat',el:'velapsed'},vlog_h:{log:'vloglog',stat:'vstat',el:'velapsed'},
+  auto_vlog:{log:'vloglog',stat:'vstat',el:'velapsed'},edl_make:{log:'vloglog',stat:'vstat',el:'velapsed'},
+  edl_render_v:{log:'vloglog',stat:'vstat',el:'velapsed'},edl_render_h:{log:'vloglog',stat:'vstat',el:'velapsed'},
+  mix:{log:'mlog',stat:'mstat',el:'melapsed'},batch:{log:'mlog',stat:'mstat',el:'melapsed'},writer:{log:'mlog',stat:'mstat',el:'melapsed'},
+  silence:{log:'tlog',stat:'tstat',el:'telapsed'},autocut:{log:'tlog',stat:'tstat',el:'telapsed'},
+  filler:{log:'tlog',stat:'tstat',el:'telapsed'},qc:{log:'tlog',stat:'tstat',el:'telapsed'},
+  qc_look:{log:'tlog',stat:'tstat',el:'telapsed'},qc_pair:{log:'tlog',stat:'tstat',el:'telapsed'},
+  qc_script:{log:'tlog',stat:'tstat',el:'telapsed'},shots:{log:'tlog',stat:'tstat',el:'telapsed'},
+  placard:{log:'tlog',stat:'tstat',el:'telapsed'},vision:{log:'tlog',stat:'tstat',el:'telapsed'},
+  vlog_sub:{log:'tlog',stat:'tstat',el:'telapsed'},publish:{log:'tlog',stat:'tstat',el:'telapsed'}
+};
+const logIds=Object.fromEntries(Object.entries(TASKS).map(([k,v])=>[k,v.log]));
+const statIds=Object.fromEntries(Object.entries(TASKS).map(([k,v])=>[k,v.stat]));
 let curKind='vlog_v';
 let _lastDoneTask=null;   // 任务完成只处理一次（显示存疑图/刷新成片库），别每秒重复
 const VOICES=[
@@ -530,9 +546,9 @@ function runAuto(resume){
   if(el) el.oninput=()=>$(lbl).textContent=el.value;
 });
 function setStat(kind,text,cls){
-  // kind 可能是中文任务名（s.task），statIds 用英文 kind 作键——先试英文 curKind，再兜底找任一存在的
-  let el=$(statIds[kind]) || $(statIds[curKind]);
-  if(!el) el=document.querySelector('.badge');
+  // 只用英文 kind（curKind）定位本任务的状态条；找不到就不写——绝不能兜底到第一个 .badge（新手页）
+  const id=statIds[kind]||statIds[curKind];
+  const el=id?$(id):null;
   if(el){ el.textContent=text; el.className='badge '+cls; }
 }
 async function poll(){
@@ -577,7 +593,8 @@ async function poll(){
           if(ok){loadOutputs(); if(s.task==='writer')loadScript();}
         }
       }
-      const el=$( (s.task==='mix'||s.task==='writer'?'melapsed':((s.task&&(s.task.startsWith('vlog')||s.task==='auto_vlog'))?'velapsed':'telapsed')) );
+      // 用时条按英文 curKind 查注册表，不拿中文任务名比英文 kind（那样永远命中不到）
+      const el=$((TASKS[curKind]||{}).el);
       if(el) el.textContent=s.elapsed?('用时 '+s.elapsed+'s'):'';
     }
   }catch(e){}

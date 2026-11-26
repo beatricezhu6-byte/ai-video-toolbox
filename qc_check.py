@@ -25,6 +25,7 @@ ROOT = Path(__file__).parent
 FF = ROOT / "ffmpeg_libass.exe"
 TARGET_LUFS = -14.0
 LUFS_TOL = 1.5
+LUFS_FAIL_TOL = 3.0   # 偏离超过 3 LU 判 FAIL（门禁不能只 warn 还报"通过"）
 
 
 def _ff(args, timeout=120):
@@ -67,16 +68,22 @@ def check_loudness(path):
         return "warn", "响度测量失败（无音频？）"
     try:
         st = json.loads(m.group(0))
-        lu = float(st["input_i"])
+        raw_i = str(st["input_i"]).strip().lower()
+        # -inf = 整段无声，门禁必须 FAIL（以前当 warn 放过去）
+        if raw_i in ("-inf", "-infinity", "inf", "nan"):
+            return "fail", "响度为 -inf（整段无声），不通过"
+        lu = float(raw_i)
         tp = float(st["input_tp"])
         dev = abs(lu - TARGET_LUFS)
+        if dev > LUFS_FAIL_TOL:
+            return "fail", f"响度 {lu:+.1f} LUFS，偏离目标 {TARGET_LUFS} 达 {dev:.1f} LU（>{LUFS_FAIL_TOL} LU 判不通过）"
         if dev > LUFS_TOL:
             return "warn", f"响度 {lu:+.1f} LUFS，偏离目标 {TARGET_LUFS} 达 {dev:.1f} LU（建议归一化）"
         if tp > -1.0:
             return "warn", f"真峰值 {tp:+.1f} dBTP 偏高（可能削波）"
         return "ok", f"响度 {lu:+.1f} LUFS / 峰值 {tp:+.1f} dBTP 合格"
     except Exception as e:
-        return "warn", f"响度解析失败 {str(e)[:40]}"
+        return "fail", f"响度解析失败 {str(e)[:40]}（无法确认合格，按不通过处理）"
 
 
 def check_black(path):
@@ -158,14 +165,20 @@ def run(path, sheet=None, ass=None, want_hash=False):
         return False, ["[FAIL] 文件或 ffmpeg 不存在"]
     lines = []
     all_ok = True
+    warnings = []
     ok, msg, secs = check_structure(p)
     lines.append(f"[{'OK' if ok else 'FAIL'}] 结构: {msg}")
     all_ok &= ok
     lvl, msg = check_loudness(p)
     lines.append(f"[{lvl.upper()}] 响度: {msg}")
-    all_ok &= lvl != "fail"
+    if lvl == "fail":
+        all_ok = False
+    elif lvl == "warn":
+        warnings.append(f"响度：{msg}")
     lvl, msg = check_black(p)
     lines.append(f"[{lvl.upper()}] 黑场: {msg}")
+    if lvl == "warn":
+        warnings.append(f"黑场：{msg}")
     # contact sheet
     if sheet:
         good = make_contact_sheet(p, Path(sheet), secs)
@@ -175,9 +188,16 @@ def run(path, sheet=None, ass=None, want_hash=False):
     ass = ass or str(p.with_suffix(".ass"))
     lvl, msg = check_ass_cues(ass)
     lines.append(f"[{lvl.upper()}] 字幕: {msg}")
+    if lvl == "warn":
+        warnings.append(f"字幕：{msg}")
+    elif lvl == "skip":
+        warnings.append(f"字幕未验收：{msg}")
     if want_hash:
         hs = hash_frames(p)
         lines.append(f"[INFO] 帧哈希(确定性核验用): {','.join(hs)}")
+    # 未通过项明确列出——门禁不能只把 warn 埋在明细里、末尾还报"通过"
+    if warnings:
+        lines.append(f"[未通过项] {len(warnings)} 项需人工确认：" + "；".join(warnings))
     return all_ok, lines
 
 

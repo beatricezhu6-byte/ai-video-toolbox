@@ -265,7 +265,14 @@ def split_into_cues(aligned, cap, max_lines=2, kw_idx=None):
     fixed = []
     for b in blocks:
         while len(b) > cap:
-            fixed.append(b[:cap]); b = b[cap:]
+            # 保险硬切也不能劈开【关键词】：用 _safe_cut 带本块真实下标。
+            # 以前这里 b[:cap] 纯按字数切，若 _safe_cut 把切点推到块尾导致超 cap，
+            # 就会正好劈在关键词中间（P1-8）。
+            b_pos = [it[3] if len(it) > 3 else j for j, it in enumerate(b)]
+            cut = _safe_cut(b, cap, 0, b_pos, kw_idx)
+            if cut <= 0 or cut >= len(b):
+                cut = cap
+            fixed.append(b[:cut]); b = b[cut:]
         if b:
             fixed.append(b)
     blocks = fixed
@@ -373,19 +380,30 @@ def _brand_colors():
 
 
 def build_ass(words, line_start, video_w=1280, video_h=720,
-              scene=None, kw_idx=None, plain=None, style=None, template=None):
+              scene=None, kw_idx=None, plain=None, style=None, template=None,
+              style_override=None, scene_override=None):
     """生成 ASS 字幕：成品模板 / 4 种风格 + 场景配色 + 安全区 + 断行规则。
     template 给了就用模板的完整配置（覆盖 scene/style/关键词色）。
+    style_override/scene_override 是文案里 #玩法=/#场景= 的显式单条覆盖，优先于模板。
     品牌配色启用时覆盖关键词色和高亮色（客户 logo 主色）。"""
+    # 显式覆盖也要过白名单，防止绕过 mix_cut 直接调用时非法值落错风格
+    if style_override and style_override not in cfg.STYLES:
+        style_override = None
+    if scene_override and scene_override not in cfg.SCENES:
+        scene_override = None
     kw_color = cfg.KEYWORD_COLOR
     if template and template in cfg.TEMPLATES:
         t = cfg.get_template(template)
         sc = dict(t)
-        style = t["style"]
+        # 显式 #玩法= 单条覆盖优先于模板的 style（其余字体/配色仍随模板成套）
+        style = style_override or t["style"]
         kw_color = t.get("kw_color", kw_color)
+        # 显式 #场景= 单条覆盖：模板场景下叠该场景配色
+        if scene_override and scene_override in cfg.SCENES:
+            sc.update({k: v for k, v in cfg.SCENES[scene_override].items() if k != "style"})
     else:
-        sc = scene or cfg.get_scene(None)
-        style = style or sc.get("style") or cfg.DEFAULT_STYLE
+        sc = cfg.get_scene(scene_override) if scene_override else (scene or cfg.get_scene(None))
+        style = style_override or style or sc.get("style") or cfg.DEFAULT_STYLE
     if style not in cfg.STYLES:
         style = cfg.DEFAULT_STYLE
     kw_idx = kw_idx or set()
@@ -491,6 +509,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         rendered_lines = []
         for ln in lines:
             found = {it[3] for it in ln if it[3] in kw_idx}
+            # 每行最多高亮 MAX_KEYWORD_PER_LINE 个关键词（用户硬规格）。
+            # 手写多个【】时按块保留靠前的，其余字当普通字，不让一行全是红字。
+            if found and len(_kw_blocks(found)) > cfg.MAX_KEYWORD_PER_LINE:
+                keep = set()
+                for kmin, kmax in _kw_blocks(found)[:cfg.MAX_KEYWORD_PER_LINE]:
+                    keep |= set(range(kmin, kmax + 1))
+                found = keep
             rendered_lines.append(render_line(ln, found,
                                               style, base, hl, kw_color, bold,
                                               box_kw=box_kw_color))
@@ -501,15 +526,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def burn(video_path, audio_path, text, line_start, out_path, video_w=1280,
-         video_h=720, scene_name=None, style=None, template=None):
+         video_h=720, scene_name=None, style=None, template=None,
+         style_override=None, scene_override=None):
     """把一句配音+字幕烧到一段视频上（返回输出路径）。
-    text 可含【关键词】标记；scene_name 场景预设；style 玩法风格；template 成品模板。"""
+    text 可含【关键词】标记；scene_name 场景预设；style 玩法风格；template 成品模板。
+    style_override/scene_override 是文案里 #玩法=/#场景= 的显式单条覆盖，优先于模板。"""
     plain, kw_idx = parse_marked(text)       # 去掉【】，拿纯文本 + 关键词下标
     scene = cfg.get_scene(scene_name) if scene_name else None
     words = get_word_timestamps(audio_path, plain)
     ass = build_ass(words, line_start, video_w, video_h,
                     scene=scene, kw_idx=kw_idx, plain=plain, style=style,
-                    template=template)
+                    template=template, style_override=style_override,
+                    scene_override=scene_override)
     ass_file = Path(out_path).with_suffix(".ass")
     ass_file.write_text(ass, encoding="utf-8")
     # Windows 下 ffmpeg ass 滤镜对绝对路径的冒号敏感：用相对文件名 + cwd 规避

@@ -56,5 +56,10 @@ assets/real_码牌叠加成片.png
 mixcut/script_备份*.txt
 mixcut/script_探店vlog.txt
 
+# 运行时生成的缓存/字幕表/镜头表（每次出片重写，不入库）
+jieba.cache
+mixcut/script_final.ass
+mixcut/script_final_镜头表.json
+
 # 项目数据，不入库
 .workbuddy/
