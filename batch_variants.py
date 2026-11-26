@@ -24,34 +24,47 @@ PROJ = ROOT / "projects"
 SETTINGS = ROOT / "settings.json"
 TMP = ROOT / "_tmp"
 
-# 三套成套风格：字幕 / 配音韵律(sdp,noise,noise_w,speed) / 画面意图替换表
-# 画面替换：把原 #画面= 的关键词换成语义相近、但指向不同素材的词。
-# 素材只有 9 段，替换表只在这 9 段里选，绝不配错类别（支付场景内轮换）。
+# 三套成套风格：素材批次 / 字幕 / 配音韵律 / 画面意图。
+# 每版用不同素材夹，画面场景真的不一样，不是只换字幕颜色。
+# 画面意图只写该批素材里真实存在的画面，按视觉类别配，语义不乱配。
 STYLES = [
     {
         "name": "稳重专业",
+        "folder": "vlog/clips/重做_精选",       # 收银/扫码/码牌/早餐店——最贴支付主线
         "template": "经典大字",
         "voice": dict(speed=1.06, sdp=0.3, noise=0.6, noise_w=0.8),
-        # 稳重：主线素材原样（进店→收银→码牌老板→收款）
-        "lines": [None, None, None, None, None, None, None],
+        "lines": ["收银结账", "手机扫收款码", "塔斯汀聚合码牌", "手机扫二维码",
+                  "手机扫收款码", "中国早餐店扫码", "中国美食广场"],
     },
     {
         "name": "轻快亲切",
+        "folder": "vlog/clips/中国新场景",      # 茶饮店/美食广场/超市/街市——生活感
         "template": "探店促销",
         "voice": dict(speed=1.12, sdp=0.5, noise=0.7, noise_w=0.9),
-        # 轻快：生活感——进店换人群、收款省心换吃拉面、顾客扫码换人群；码牌/老板扫码是专属画面不动
-        "lines": ["第一视角商场人群", "第一视角柜台扫码付款", None, None,
-                  "第一视角柜台扫码付款", "第一视角吃拉面", "第一视角商场人群"],
+        "lines": ["广州茶饮店收银台", "扫码付款特写", "塔斯汀聚合码牌", "亚洲女扫码付款",
+                  "中国超市收银", "广州美食广场收银点餐", "中国广州街市"],
     },
     {
         "name": "激情促销",
+        "folder": "vlog/clips/第一视角探店",    # 街巷/夜市/门店招牌/货架——第一视角动感
         "template": "知识干货",
         "voice": dict(speed=1.16, sdp=0.9, noise=0.9, noise_w=1.1),
-        # 激情：成交感——付款快换支付成功界面、收款省心换货架；码牌/老板扫码专属不动
-        "lines": [None, "第一视角柜台扫码付款", None, None,
-                  "支付成功界面", "第一视角超市货架购物车", "第一视角柜台扫码付款"],
+        "lines": ["第一视角走进街巷店铺", "咖啡馆柜台点单", "塔斯汀门店扫码招牌", "手持手机操作",
+                  "中式夜市小吃摊", "超市货架第一视角", "第一视角亚洲街道人群"],
     },
 ]
+
+
+def pick_folder(primary, style, i):
+    """第一版尊重客户选的素材夹；其余两版用预设的不同批次。
+
+    客户没填具体素材夹（或填的是根目录）时，三版各用预设批次，画面差异最大。
+    """
+    if primary and i == 0:
+        p = primary if primary.is_absolute() else ROOT / primary
+        if p.is_dir() and p.name not in ("clips",) and any(p.glob("*.mp4")):
+            return p
+    return ROOT / style["folder"]
 
 
 def verify(path):
@@ -82,15 +95,17 @@ def make_script(style, out):
 
 
 def main():
-    clips = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "vlog/clips"
+    primary = Path(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].strip() else None
     n = int(sys.argv[2]) if len(sys.argv) > 2 else 3
     n = max(1, min(n, len(STYLES)))
     if not SCRIPT.exists():
         print("[失败] 没有文案 mixcut/script.txt")
         return 1
-    if not clips.is_dir():
-        print(f"[失败] 素材夹不存在：{clips}")
-        return 1
+    for style in STYLES[:n]:
+        d = pick_folder(primary, style, 1)
+        if not d.is_dir():
+            print(f"[失败] {style['name']} 的素材夹不存在：{d}")
+            return 1
 
     original_cfg = None
     if SETTINGS.exists():
@@ -100,11 +115,12 @@ def main():
             pass
     original_script = SCRIPT.read_text(encoding="utf-8")
 
-    print(f"[批量出片] 素材夹 {clips.name} · {n} 套成套风格（配音+字幕+画面都不同）", flush=True)
+    print(f"[批量出片] {n} 套成套风格（不同素材批次 + 配音 + 字幕都不同）", flush=True)
     made = []
     try:
         for i, style in enumerate(STYLES[:n], 1):
-            print(f"\n===== 第 {i}/{n} 套 · {style['name']} =====", flush=True)
+            clips = pick_folder(primary, style, i)
+            print(f"\n===== 第 {i}/{n} 套 · {style['name']} · 素材 {clips.name} =====", flush=True)
             import config_store
             v = style["voice"]
             config_store.save({

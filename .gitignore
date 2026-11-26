@@ -55,3 +55,6 @@ assets/real_*.jpg
 assets/real_码牌叠加成片.png
 mixcut/script_备份*.txt
 mixcut/script_探店vlog.txt
+
+# 项目数据，不入库
+.workbuddy/
