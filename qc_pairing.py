@@ -66,8 +66,12 @@ def _related_pool(cat):
         return {cat}
 
 
-def load_vision_index():
-    """找最近的视觉索引（素材目录下的 .vision_index.json 或根目录）。"""
+def load_vision_index(source_clips=None, clip_name=None):
+    """找视觉索引：优先镜头表记录的素材夹（最准），再退回最近/根目录。"""
+    if source_clips:
+        p = Path(source_clips) / ".vision_index.json"
+        if p.exists():
+            return json.loads(p.read_text(encoding="utf-8"))
     for p in (ROOT / "vlog/clips/重做_精选/.vision_index.json",
               ROOT / "vision_index.json"):
         if p.exists():
@@ -164,6 +168,10 @@ def run(video, plan=None, json_out=None):
         print("[X] 找不到镜头决策表——出片时没生成？(需 mix_cut 新版本重出一次)")
         return False
     shots = p["shots"]
+    vindex = load_vision_index(p.get("source_clips"))
+    use_desc = bool(vindex and any(it.get("desc") for it in vindex.get("items", [])))
+    if use_desc:
+        print(f"[描述核对] 已加载素材夹画面描述（{len(vindex.get('items', []))} 段），按具体场景复核")
     print(f"画面对配自检: {Path(video).name} ({p.get('total','?')}s, {len(shots)} 句)")
     print(f"{'句':<5}{'时间':<14}{'意图':<12}{'配的画面':<24}{'判定'}")
     import cv2
@@ -203,6 +211,27 @@ def run(video, plan=None, json_out=None):
             doubt.append({"index": sh["index"], "time": round(mid, 1),
                           "text": sh["text"], "want": CAT_CN[want],
                           "got": CAT_CN[got], "votes": "/".join(CAT_CN[v] for v in votes)})
+        # 描述核对（比 CLIP 大类更具体）：CLIP 判 OK 的句，再看画面描述是否具备
+        # 该句要求的要素。想要"收银/码牌"却配到描述里没有收银台/二维码的画面 -> 降级存疑。
+        desc_miss = ""
+        if use_desc and verdict == "OK":
+            try:
+                import vl_match
+                clip_name = sh.get("clip", "")
+                desc = next((it.get("desc", "") for it in vindex.get("items", [])
+                             if it["file"] == clip_name), "")
+                exp = vl_match.expected_of_sentence(sh.get("text", ""), sh.get("intent", ""))
+                got_feats = vl_match.features_of_desc(desc)
+                miss = [f for f in exp if f not in got_feats and not (f == "food" and "dine" in got_feats)]
+                if exp and len(miss) >= len(exp) and miss:  # 期望要素一个都没命中 -> 真对不上
+                    desc_miss = "/".join(miss)
+                    verdict = f"? 存疑(画面描述无{desc_miss})"
+                    doubt.append({"index": sh["index"], "time": round(mid, 1),
+                                  "text": sh["text"], "want": desc_miss,
+                                  "got": desc[:24], "votes": "描述核对",
+                                  "reason": "desc_only"})
+            except Exception:
+                pass
         wtxt = CAT_CN[want] if want is not None else "-"
         print(f"{sh['index']:<5}{sh['start']:>5.1f}-{sh['end']:<7.1f}{wtxt:<12}"
               f"{sh.get('clip','')[:22]:<24}{verdict}")

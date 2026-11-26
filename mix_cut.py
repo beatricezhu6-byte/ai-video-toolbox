@@ -509,6 +509,7 @@ def main():
         plan_path.write_text(_json.dumps({
             "video": out.name,
             "total": round(timeline, 2),
+            "source_clips": str(media_dir),   # 素材夹，供自检按画面描述核对（VL 配对精度）
             "shots": shot_plan,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         print("[OK] 镜头决策表:", plan_path.name)
