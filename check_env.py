@@ -38,6 +38,9 @@ def main():
         "moviepy": "1.0.3", "edge-tts": None, "openai-whisper": None,
         "opencv-python-headless": "4.10.0.84", "numpy": "1.26.4",
         "Pillow": None, "pyttsx3": None, "Send2Trash": None, "torch": None,
+        # 实际用到但以前没查，导致自检全绿、功能一点就废
+        "melotts": None, "jieba": None, "transformers": None,
+        "auto-editor": None, "autocut-sub": None,
     }
     import importlib.metadata as md
     for p, want in pkgs.items():
@@ -79,8 +82,20 @@ def main():
     s.settimeout(0.5)
     busy = s.connect_ex(("127.0.0.1", 8765)) == 0
     s.close()
-    line(ok if busy else ok, "工作台端口 8765",
-         "已占用(工作台运行中)" if busy else "空闲(可启动)")
+    # 端口被占用要报 FAIL：可能是别的程序占了，工作台起不来；以前两侧都判 OK 永不报警。
+    if busy:
+        # 确认占用者是不是工作台自己
+        is_wb = False
+        try:
+            import urllib.request
+            r = urllib.request.urlopen("http://127.0.0.1:8765/api/status", timeout=2)
+            is_wb = r.status == 200
+        except Exception:
+            pass
+        line(ok if is_wb else fail, "工作台端口 8765",
+             "已占用(工作台运行中)" if is_wb else "被其它程序占用，工作台无法启动")
+    else:
+        line(ok, "工作台端口 8765", "空闲(可启动)")
 
     print("=" * 56)
     print("说明：FAIL 项按右侧提示处理；装完依赖后重新自检。")

@@ -123,6 +123,12 @@
 - **CLIP 分类必须用互斥类别 + 多帧投票。** 标签语义重叠（扫码/付款/递手机都是"手+手机"）会让分数挤在一起、argmax 随机偏——已踩过。每类突出不同物体/动作，每段抽 5 帧逐帧算相似度再平均。
 - **模棱两可的画面不许只判一类。** top 类别分数差很小时，保留全量类别分数做多标签匹配，让画面能响应任一相近意图。
 - **transformers 5.x 的 `get_*_features` 返回 ModelOutput，要取 `.pooler_output`** 才能当特征向量用（直接 norm 会报错）。
+- **工作台禁止在持 `state_lock` 时调用 `log()`。** log 自己也拿同一把不可重入锁，第二个点击的线程会自锁、整个轮询停摆、只能杀进程。判重和"有任务在跑"提示放锁外，进锁只做状态设置+双重检查。改调度后必须实测"运行中连点两个任务，/api/status 仍在 1s 内返回"。
+- **本地 HTTP 服务也要防 CSRF 和路径穿越。** POST 只收 `application/json` + 校验 Host；rename/delete 先 resolve 确认仍在 projects 内、拒绝 `..` 和分隔符；openfolder 走白名单。前端拼文件名先 `JSON.stringify` 再 HTML 转义，别用单引号套 onclick——含引号的名字会提前闭合 JS 或执行脚本。
+- **VLOG 多段原声只取 `final_video.audio`。** 各段 `p.audio` 的 start 都是 0，直接 CompositeAudioClip 会把多段原声全叠在 0 秒、播过最长单段就静音。受控 440/880Hz 验证：前段只有 440、后段只有 880 才算对。
+- **一键出片必须校验返回码 + 产物 freshness，失败就 return 1。** 不看 returncode、只看旧成片还在，就会"假成功"；必须确认产物 mtime 晚于任务开始且非空，只打一次 OK。投料口遍历规则（one_click 的 rglob 与 vlog_make 的 WB_RECURSE）必须一致，否则认出子夹素材却报"没有视频"。
+- **配音失败必须回落，缺句必须判失败。** MeloTTS 拿不到音频就回落 edge/pyttsx3，不能 `return None`；有任意一句配音失败，整片不出、不归档——缺句的成片照常 exit 0 是最隐蔽的报废。requirements 要列全实际依赖，check_env 对齐实际 import，端口被占用要判明是不是工作台自己，别两侧都判 OK。
+- **拍摄时间排序解析 ffmpeg 的 `creation_time` 必须 lstrip(": ")，且统一返回 float。** 原始行是 `creation_time  : 2026-...`，不剥冒号 `fromisoformat` 必败、"按拍摄时间"从未生效；成功 float + 失败 str 混用会在混合素材上抛 TypeError。时区缺失按 UTC 兜底。
 
 ## 八、环境约束
 

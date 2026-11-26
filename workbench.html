@@ -613,17 +613,23 @@ async function loadClips(){
   const list=await (await fetch('/api/clips?folder='+encodeURIComponent(folder))).json();
   $('vclips').innerHTML=list.length?list.map(c=>`<span class="chip">${c.name} · ${c.size}MB</span>`).join(''):'<div class="empty">'+folder+' 里还没有素材</div>';
 }
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function loadOutputs(){
   const list=await (await fetch('/api/outputs')).json();
-  $('outputs').innerHTML=list.length?list.map(o=>`
+  $('outputs').innerHTML=list.length?list.map(o=>{
+    const url=esc(o.url), nm=esc(o.name);
+    // onclick 参数：先 JSON 序列化成带引号的 JS 字符串字面量，再整体做 HTML 转义。
+    // 浏览器解析属性时实体还原为 showHistory("原文件名")；不额外套单引号，含引号的名字也不破坏语法、不执行脚本。
+    const arg=esc(JSON.stringify(o.name)), uarg=esc(JSON.stringify(o.url));
+    return `
     <div class="out">
-      <div onclick="play('${o.url}')" style="cursor:pointer"><video src="${o.url}" muted preload="metadata"></video></div>
-      <div class="meta"><div class="nm">${o.name}</div><div class="inf">${o.size}MB · ${o.time}</div>
+      <div onclick="play(${uarg})" style="cursor:pointer"><video src="${url}" muted preload="metadata"></video></div>
+      <div class="meta"><div class="nm">${nm}</div><div class="inf">${o.size}MB · ${esc(o.time)}</div>
       <div class="ops">
-        <button class="mini" onclick="play('${o.url}')">播放</button>
-        ${o.folder==='projects'?`<button class="mini" onclick="showHistory('${o.name.replace(/'/g,"\\'")}')">看记录</button><button class="mini" onclick="setGolden('${o.name.replace(/'/g,"\\'")}')">设为样本</button><button class="mini" onclick="goldenCheck('${o.name.replace(/'/g,"\\'")}')">对比</button><button class="mini" onclick="renameOut('${o.name.replace(/'/g,"\\'")}')">改名</button><button class="mini danger" onclick="delOut('${o.name.replace(/'/g,"\\'")}')">删除</button>`:''}
+        <button class="mini" onclick="play(${uarg})">播放</button>
+        ${o.folder==='projects'?`<button class="mini" onclick="showHistory(${arg})">看记录</button><button class="mini" onclick="setGolden(${arg})">设为样本</button><button class="mini" onclick="goldenCheck(${arg})">对比</button><button class="mini" onclick="renameOut(${arg})">改名</button><button class="mini danger" onclick="delOut(${arg})">删除</button>`:''}
       </div></div>
-    </div>`).join(''):'<div class="empty">还没有成片，先去生成一个</div>';
+    </div>`}).join(''):'<div class="empty">还没有成片，先去生成一个</div>';
 }
 function play(url){$('playvideo').src=url;$('player').style.display='block';$('player').scrollIntoView({behavior:'smooth'});}
 async function showHistory(name){

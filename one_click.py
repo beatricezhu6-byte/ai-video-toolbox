@@ -57,39 +57,52 @@ def main():
     label = "横屏 16:9" if orient == "horizontal" else "竖屏 9:16"
     print(f"[2/3] 自动识别为{label}（方向随第一段素材）", flush=True)
 
-    # vlog_make 接受一个文件夹；投料口可能有子文件夹，用它的目录本身
+    # vlog_make 接受一个文件夹；投料口可能有子文件夹，用 WB_RECURSE 让它也递归扫，
+    # 和上面的 rglob 保持一致（否则认出素材却报"没有视频"，上游旧片还在就假成功）。
     print(f"[3/3] 开始剪辑（保留原声 + BGM + 转场 + 响度统一）...", flush=True)
     cmd = [str(PY), str(ROOT / "vlog_make.py"), str(folder),
            "vlog_final.mp4", orient]
     print("$ " + " ".join(str(x) for x in cmd), flush=True)
+    import os, shutil, time
+    env = os.environ.copy()
+    env["WB_RECURSE"] = "1"   # 子文件夹素材也要能出片
+    # 剪辑前的 mtime：产物必须比它新，否则是上一次的旧片（防"成功但没新片"）
+    final = ROOT / "vlog" / "vlog_final.mp4"
+    horiz = ROOT / "vlog" / "vlog_final_horizontal.mp4"
+    before = {p: (p.stat().st_mtime if p.exists() else None) for p in (final, horiz)}
+    t0 = time.time()
     try:
-        r = subprocess.run(cmd, cwd=str(ROOT), timeout=3600)
+        r = subprocess.run(cmd, cwd=str(ROOT), env=env, timeout=3600)
     except Exception as e:
         print(f"[X] 剪辑失败: {e}", flush=True)
         return 1
+    if r.returncode != 0:
+        print(f"[X] 剪辑失败（返回码 {r.returncode}），没有新成片", flush=True)
+        return 1
     # 横屏产物叫 vlog_final_horizontal.mp4，归一到 vlog_final.mp4，
     # 让工作台现有归档链路只认一个文件（新手模式不区分横竖命名）。
-    import shutil
-    final = ROOT / "vlog" / "vlog_final.mp4"
-    horiz = ROOT / "vlog" / "vlog_final_horizontal.mp4"
-    if orient == "horizontal" and horiz.exists() and horiz.stat().st_size > 100000:
+    fresh = lambda p: p.exists() and p.stat().st_size > 100000 and (
+        before[p] is None or p.stat().st_mtime > before[p])
+    if orient == "horizontal":
+        if not fresh(horiz):
+            print("[X] 横屏成片没有重新生成，判定失败", flush=True)
+            return 1
         shutil.copy2(str(horiz), str(final))
-        print(f"[OK] {final.name}", flush=True)
-    if final.exists() and final.stat().st_size > 100000:
-        print(f"[OK] {final.name}", flush=True)
-        # 品牌 logo：客户在「品牌设置」里设了就自动叠加（原地覆盖）
-        import brand_logo
-        b = brand_logo.brand_cfg()
-        if b.get("enabled") and b.get("logo"):
-            print("[品牌] 叠加客户 logo...", flush=True)
-            try:
-                brand_logo.run(str(final))
-                print("[品牌] logo 已叠加", flush=True)
-            except Exception as e:
-                print(f"[品牌] logo 叠加失败（成片不受影响）: {e}", flush=True)
-        return 0
-    print("[X] 没找到成片，剪辑可能失败", flush=True)
-    return 1
+    if not fresh(final):
+        print("[X] 没找到本次生成的成片，判定失败", flush=True)
+        return 1
+    # 品牌 logo：客户在「品牌设置」里设了就自动叠加（原地覆盖）
+    import brand_logo
+    b = brand_logo.brand_cfg()
+    if b.get("enabled") and b.get("logo"):
+        print("[品牌] 叠加客户 logo...", flush=True)
+        try:
+            brand_logo.run(str(final))
+            print("[品牌] logo 已叠加", flush=True)
+        except Exception as e:
+            print(f"[品牌] logo 叠加失败（成片不受影响）: {e}", flush=True)
+    print(f"[OK] {final.name}（耗时 {time.time()-t0:.0f}s）", flush=True)
+    return 0
 
 
 if __name__ == "__main__":

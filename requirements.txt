@@ -20,6 +20,12 @@ imageio-ffmpeg==0.8.1
 decorator==4.4.2
 pyttsx3==2.99
 Send2Trash==2.2.0
+# 以下为本机实测可用版本，缺了会导致：默认配音无声/字幕断句劈词/画面识别失效/去静音和字幕剪辑按钮不可用
+melotts==0.1.2
+jieba==0.42.1
+transformers==5.23.0
+auto-editor==23.32.1
+autocut-sub==1.1.0
 
 # openai-whisper 还会自动带：regex / requests / aiohttp / filelock / typing_extensions
 # 这些由 pip 自动解析，不单独锁版本

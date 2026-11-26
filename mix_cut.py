@@ -100,14 +100,20 @@ def tts_line(text, out_audio, voice=None, rate=None, pitch=None, volume=None):
         cached = str(Path(out_audio).with_suffix(".wav"))
         if Path(cached).is_file() and Path(cached).stat().st_size > 1000:
             return cached
-    # 本地 MeloTTS 引擎：更自然、离线；输出 wav（改后缀）
+    # 本地 MeloTTS 引擎：更自然、离线；输出 wav（改后缀）。
+    # 失败不能 return None——否则这一句没配音、成片缺句却照常归档。回落下面的 edge/pyttsx3。
     if VOICE_ENGINE == "melo":
-        import melo_tts
-        wav_path = str(Path(out_audio).with_suffix(".wav"))
-        got = melo_tts.synth(text, wav_path, speed=MELO_SPEED,
-                             sdp_ratio=MELO_SDP, noise_scale=MELO_NOISE,
-                             noise_scale_w=MELO_NOISE_W)
-        return got
+        try:
+            import melo_tts
+            wav_path = str(Path(out_audio).with_suffix(".wav"))
+            got = melo_tts.synth(text, wav_path, speed=MELO_SPEED,
+                                 sdp_ratio=MELO_SDP, noise_scale=MELO_NOISE,
+                                 noise_scale_w=MELO_NOISE_W)
+            if got and Path(got).is_file() and Path(got).stat().st_size > 1000:
+                return got
+            print(f"  [配音] MeloTTS 没产出音频，回落在线音色：{text[:20]}", flush=True)
+        except Exception as e:
+            print(f"  [配音] MeloTTS 失败({str(e)[:60]})，回落在线音色：{text[:20]}", flush=True)
     use_voice = voice or VOICE
     kw = {}
     if rate: kw["rate"] = rate
@@ -357,6 +363,7 @@ def main():
     clip_use_count = {}   # 每段素材用了几次（错开取段用，避免总放开头）
     shot_plan = []   # 镜头决策表：每句的意图/素材/时间，供成片自检画面配对
     timeline = 0.0
+    tts_failed = []   # 配音失败的句号——有缺句就不能出片归档（否则成片缺内容还报成功）
 
     for i, line in enumerate(lines):
         import ass_render
@@ -365,6 +372,8 @@ def main():
         audio_path = tts_line(plain, str(tmp / f"a{i}.mp3"),
                               voice=VOICE, rate=VOICE_RATE, pitch=VOICE_PITCH)
         if not audio_path:
+            tts_failed.append(i + 1)
+            print(f"  [缺句] 第 {i+1} 句配音失败，本片不会归档", flush=True)
             continue
         # 音画同频：裁掉配音首尾静音，声音贴着画面起点，不再"画面先切声音后响"
         audio_path = strip_silence(audio_path)
@@ -488,6 +497,9 @@ def main():
             video_parts.append(_plain_sub(v, line, tmp, i, dur))
         audio_parts.append(audio)
 
+    if tts_failed:
+        print(f"[X] {len(tts_failed)} 句配音失败（第 {','.join(map(str, tts_failed))} 句），不出片、不归档", flush=True)
+        return 1
     if not video_parts:
         print("[X] 没有可拼接的片段")
         return 1

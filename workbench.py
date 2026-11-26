@@ -41,9 +41,16 @@ def log(line):
 def run_task(cmd, task_name, extra_env=None, context=None):
     """后台跑一个子进程，实时把 stdout/stderr 收到日志。
     context: 归档成功后写进项目记录（folder/topic/params）。"""
+    # 注意：不能在持 state_lock 时调用 log()——log() 内部也要拿同一把不可重入锁，
+    # 会让第二个点击的线程自锁、整个工作台轮询停摆。先在锁外判重、提示，再进锁改状态。
     with state_lock:
+        busy = state["running"]
+    if busy:
+        log("[X] 有任务正在运行，请等它结束")
+        return
+    with state_lock:
+        # 双重检查：两个线程同时通过上面的判重时，只有一个能进
         if state["running"]:
-            log("[X] 有任务正在运行，请等它结束")
             return
         state["running"] = True
         state["task"] = task_name
@@ -485,6 +492,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         path = u.path
+        # 本地安全：只接受同源的 application/json 请求。
+        # 任意网页可用 no-cors 向 127.0.0.1:8765 提交 text/plain 触发改名/删除/跑任务（CSRF），
+        # 这里校验 Content-Type 和 Host，把跨站表单/无类型请求挡在门外。
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            self._json({"ok": False, "msg": "仅接受 application/json"}, 415); return
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in ("127.0.0.1", "localhost"):
+            self._json({"ok": False, "msg": "非法来源"}, 403); return
         length = int(self.headers.get("Content-Length", 0))
         raw = self.rfile.read(length).decode("utf-8") if length else "{}"
         try:
@@ -649,20 +665,26 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "content": f.read_text(encoding="utf-8") if f.exists() else ""})
         elif path == "/api/rename":
             old, new = data.get("old", ""), data.get("new", "").strip()
-            f = ROOT / "projects" / old
-            if not new or "/" in new or "\\" in new or not f.is_file():
+            proj = (ROOT / "projects").resolve()
+            f = (proj / old).resolve()
+            # 路径穿越防护：源必须在 projects 内，新名不能带分隔符/..（否则可把任意文件搬进 projects）
+            if (".." in old or "/" in old or "\\" in old or not new
+                    or "/" in new or "\\" in new or ".." in new
+                    or proj not in f.parents or not f.is_file()):
                 self._json({"ok": False, "msg": "参数无效"}, 400); return
             if not new.lower().endswith(".mp4"):
                 new += ".mp4"
             try:
-                f.rename(ROOT / "projects" / new)
+                f.rename(proj / new)
                 self._json({"ok": True})
             except Exception as e:
                 self._json({"ok": False, "msg": str(e)}, 400)
         elif path == "/api/delete":
             name = data.get("name", "")
-            f = ROOT / "projects" / name
-            if not f.is_file() or ROOT not in f.resolve().parents:
+            proj = (ROOT / "projects").resolve()
+            f = (proj / name).resolve()
+            if (".." in name or "/" in name or "\\" in name
+                    or not f.is_file() or proj not in f.parents):
                 self._json({"ok": False, "msg": "文件无效"}, 400); return
             try:
                 import send2trash
@@ -672,6 +694,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "msg": str(e)}, 400)
         elif path == "/api/openfolder":
             folder = data.get("folder", "projects")
+            # 白名单：只允许打开工具内已知的目录，不接受任意路径
+            ALLOW_FOLDERS = {"projects", "投料口", "mixcut/clips", "vlog/clips",
+                             "品牌素材", "vlog", "mixcut", "edl", "vlog/_tmp"}
+            if folder not in ALLOW_FOLDERS:
+                self._json({"ok": False, "msg": "目录不在允许范围"}, 400); return
             d = ROOT / folder
             d.mkdir(exist_ok=True)
             try:

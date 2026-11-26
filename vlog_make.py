@@ -89,16 +89,21 @@ def shot_time(p):
         info = r.stderr.decode("utf-8", "replace")
         for line in info.splitlines():
             if "creation_time" in line:
-                raw = line.split("creation_time", 1)[1].strip()
+                # ffmpeg 输出形如：  creation_time   : 2026-11-17T02:10:21.000000Z
+                # split 后 raw 是 ": 2026-..."，必须去掉冒号，否则 fromisoformat 必失败、
+                # "按拍摄时间排序"从未生效。同时统一返回 float——成功分支 float、
+                # 失败分支 str 会在混合素材上让 sorted 抛 TypeError。
+                raw = line.split("creation_time", 1)[1].strip().lstrip(":").strip()
                 try:
-                    # 例：2026-11-17T02:10:21.000000Z -> 时间戳
                     dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-                    return dt.timestamp()
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    return float(dt.timestamp())
                 except Exception:
-                    return str(p.stat().st_mtime)
+                    break
     except Exception:
         pass
-    return str(p.stat().st_mtime)
+    return float(p.stat().st_mtime)
 
 
 def sort_clips(files):
@@ -370,7 +375,20 @@ def main():
     if not media_dir.is_dir() and not from_edl:
         print("[X] 找不到素材文件夹:", media_dir)
         return 1
-    files = [p for p in media_dir.iterdir() if p.suffix.lower() in VIDEO_EXT] if media_dir.is_dir() else []
+    # 默认只扫顶层（素材夹出片按夹隔离，不串到子夹）；
+    # 新手一键出片设 WB_RECURSE=1 时递归扫子文件夹——one_click 用 rglob 认出子夹素材，
+    # 这里必须一致，否则会报"没有视频"却让上游误判成功。
+    import os as _os
+    recurse = _os.environ.get("WB_RECURSE", "").lower() in ("1", "true", "yes", "on")
+    if media_dir.is_dir():
+        it = media_dir.rglob("*") if recurse else media_dir.iterdir()
+        files = [p for p in it if p.is_file() and p.suffix.lower() in VIDEO_EXT]
+        # 递归模式要和新手投料口 one_click.py 的过滤一致（>100KB），
+        # 否则 one_click 报"找到 N 段"、这里却多扫进小文件，两边对不上。
+        if recurse:
+            files = [p for p in files if p.stat().st_size > 100000]
+    else:
+        files = []
     if not files and not from_edl:
         print("[X] 素材文件夹里没有视频")
         return 1
@@ -431,11 +449,12 @@ def main():
     # 音频：原声 + BGM 混音
     # 闪避模式：原声单独作为视频音轨写出，BGM 用 ffmpeg sidechain 后处理压低，
     # 这样说话时音乐自动小声、停顿时回升（moviepy 的 CompositeAudioClip 做不到动态闪避）。
+    # 关键：必须用 concatenate 之后 final_video.audio（各段已按时间顺序排好 start），
+    # 不能用 parts 里各段的 p.audio——它们的 start 都是 0，CompositeAudioClip 会把
+    # 多段原声全叠在 0 秒，播到最长单段之后就没声了（受控测试：440/880Hz 同时响+尾部静音）。
     audios = []
-    if KEEP_AUDIO:
-        for p in parts:
-            if p.audio is not None:
-                audios.append(p.audio)
+    if KEEP_AUDIO and final_video.audio is not None:
+        audios.append(final_video.audio)
     bgm_path = media_dir.parent / "bgm.mp3"
     if not bgm_path.exists():
         bgm_path = Path(__file__).parent / "vlog/bgm.mp3"
