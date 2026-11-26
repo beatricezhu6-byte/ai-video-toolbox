@@ -314,6 +314,10 @@ def list_outputs():
     proj = ROOT / "projects"
     if proj.is_dir():
         for p in sorted(proj.glob("*.mp4")):
+            # 无字幕版是主片的附属文件（都有对应主片），不单独占一个成片卡片。
+            # 否则成片库一半是重复项，客户分不清哪条是能交付的。
+            if "_无字幕" in p.name:
+                continue
             stat = p.stat()
             out.append({
                 "name": p.name, "folder": "projects", "path": str(p),
