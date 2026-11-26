@@ -269,7 +269,8 @@ def duck_bgm_mix(video_path, bgm_path, bgm_vol=0.15, duration=None):
             f"[vo][bgduck]amix=inputs=2:duration=first:normalize=0,atrim=0:{duration:.3f}[aout]")
     cmd = [ff, "-y", "-i", str(video_path), "-stream_loop", "-1", "-i", str(bgm_path),
            "-filter_complex", filt, "-map", "0:v", "-map", "[aout]",
-           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(tmp)]
+           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
+           "-movflags", "+faststart", str(tmp)]   # 重封装会抹掉 faststart，这里补回
     r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     if tmp.exists() and tmp.stat().st_size > 0:
         os.replace(str(tmp), str(video_path))
@@ -313,7 +314,8 @@ def normalize_loudness(video_path, target=-14):
     tmp = Path(video_path).with_name("_loud_tmp.mp4")
     r = subprocess.run(
         [ff, "-y", "-i", str(video_path), "-af", af,
-         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(tmp)],
+         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+         "-movflags", "+faststart", str(tmp)],   # 重封装会抹掉 faststart，这里补回
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
     if tmp.exists() and tmp.stat().st_size > 0:
