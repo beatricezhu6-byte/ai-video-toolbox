@@ -489,6 +489,7 @@ const logIds=Object.fromEntries(Object.entries(TASKS).map(([k,v])=>[k,v.log]));
 const statIds=Object.fromEntries(Object.entries(TASKS).map(([k,v])=>[k,v.stat]));
 let curKind='vlog_v';
 let _lastDoneTask=null;   // 任务完成只处理一次（显示存疑图/刷新成片库），别每秒重复
+let _scriptStamp=null;    // AI写文案完成后刷新文本框，用任务时间戳去重
 const VOICES=[
   ['zh-CN-XiaoxiaoNeural','晓晓·温柔女'],['zh-CN-YunxiNeural','云希·阳光男'],
   ['zh-CN-XiaoyiNeural','晓伊·甜美女'],['zh-CN-YunjianNeural','云健·磁性男'],
@@ -587,8 +588,16 @@ function runVlog(){
     duck_bgm:b($('vduck'))
   });
 }
-function runMix(){ run('mix',{scene:$('mscene').value,style:$('mstyle').value,folder:pv('mfolder')||'mixcut/clips'}); }
-function runBatch(){ run('batch',{folder:pv('mfolder')||'vlog/clips'}); }
+async function runMix(){
+  // 标签写着"自动保存到 script.txt"，就必须在出片前真的保存——
+  // 以前只改了文本框没写文件，点"开始生成"出的还是旧文案。
+  await saveScript(false);
+  run('mix',{scene:$('mscene').value,style:$('mstyle').value,folder:pv('mfolder')||'mixcut/clips'});
+}
+async function runBatch(){
+  await saveScript(false);
+  run('batch',{folder:pv('mfolder')||'vlog/clips'});
+}
 function runWriter(){ run('writer'); }
 function runAuto(resume){
   const body={kind:'auto_vlog',folder:pv('afolder')||'vlog/clips',
@@ -658,7 +667,13 @@ async function poll(){
               }else{ $('doubtBox').style.display='none'; }
             });
           } else if(s.task!=='画面对配自检'){ $('doubtBox').style.display='none'; }
-          if(ok){loadOutputs(); if(s.task==='writer')loadScript();}
+          if(ok){loadOutputs();}
+          // AI 写文案完成后必须刷新文本框：它写的是 mixcut/script.txt，
+          // 文本框还是旧内容的话，用户一点"保存文案"就把 AI 稿覆盖回去了。
+          // 用 s.stamp 单独记，别依赖 curKind（用户可能已经切页）或 doneKey。
+          if(s.task==='本地AI写文案' && ok && _scriptStamp!==s.stamp){
+            _scriptStamp=s.stamp; loadScript();
+          }
         }
       }
       // 用时条按英文 curKind 查注册表，不拿中文任务名比英文 kind（那样永远命中不到）
@@ -788,9 +803,9 @@ async function loadScript(){
   const d=await (await fetch('/api/readscript')).json();
   $('script').value=d.content||'';
 }
-async function saveScript(){
+async function saveScript(showAlert=true){
   await fetch('/api/script',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:$('script').value})});
-  alert('文案已保存');
+  if(showAlert!==false) alert('文案已保存');
 }
 // ===== 统一配置：settings.json 是唯一真相源 =====
 async function loadSettings(){
@@ -873,7 +888,7 @@ async function saveBrand(){
   SETTINGS.brand=brand;
 }
 async function openBrandFolder(){
-  await fetch('/api/openfolder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder:'品牌素材'})});
+  await fetch('/api/openfolder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder:'品牌'})});
 }
 async function loadHealth(){
   try{

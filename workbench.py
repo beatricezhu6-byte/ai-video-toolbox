@@ -130,8 +130,10 @@ def run_task(cmd, task_name, extra_env=None, context=None):
                     if key in s and key not in hinted:
                         log("  → " + hint)
                         hinted.add(key)
+                # 环境类报错（缺 ffmpeg/ffmpeg 不在 PATH）不是素材问题，别贴"检查素材格式"误导。
+                _is_env_err = any(k in s.lower() for k in ("no ffmpeg found", "ffmpeg must be", "on path", "ffmpeg-location"))
                 if ("ffmpeg" in s.lower() and any(w in s.lower() for w in _ERR_WORDS)
-                        and "ffmpeg" not in hinted):
+                        and "ffmpeg" not in hinted and not _is_env_err):
                     log("  → 视频处理出错，请检查素材格式")
                     hinted.add("ffmpeg")
         p.wait()
@@ -749,7 +751,10 @@ class Handler(BaseHTTPRequestHandler):
                 "mix": [str(PY), "mix_with_index.py", str(ROOT / "mixcut/script.txt"),
                         str(ROOT / (_p.get("folder") or data.get("folder") or "mixcut/clips")),
                         data.get("mode", "shunxu")],
-                "silence": [str(PY), "-m", "auto_editor", data.get("video", ""), "--margin", "0.2s"],
+                # auto_editor 默认从 PATH 找 ffmpeg，本机只有工具箱的 ffmpeg_libass.exe，
+                # 不加 --ffmpeg-location 会报 "No ffmpeg found"（视频本身没问题）。
+                "silence": [str(PY), "-m", "auto_editor", data.get("video", ""), "--margin", "0.2s",
+                            "--ffmpeg-location", str(ROOT / "ffmpeg_libass.exe")],
                 "autocut": [str(PY), "simple_cut.py", data.get("video", "")],
                 "writer": [str(PY), "local_writer.py",
                            data.get("folder", "vlog/clips"), data.get("topic", "一段日常vlog"), "4"],
@@ -833,14 +838,21 @@ class Handler(BaseHTTPRequestHandler):
                 if _vidx.exists():
                     extra_env["WB_VISION_INDEX"] = str(_vidx)
                     log(f"[视觉索引] 用 {_vidx}")   # pythonw 下 print 无控制台，写进前端日志
-            # 文案场景：写进 script.txt 第一行（保留其余内容）
-            if kind == "mix" and params.get("scene"):
+            # 文案场景/玩法：写进 script.txt 头部（保留其余内容）。
+            # 玩法必须同步改文件里的 #玩法= 行——mix_cut 里 #玩法= 是最高优先级 override，
+            # 只改 settings.json 会被文件里的旧玩法覆盖（用户选"色块字"出的还是经典大字）。
+            if kind == "mix" and (params.get("scene") or params.get("style")):
                 sf = ROOT / "mixcut/script.txt"
                 if sf.exists():
                     lines = sf.read_text(encoding="utf-8").splitlines()
-                    lines = [l for l in lines if not l.strip().startswith("#场景=")]
-                    sf.write_text("#场景=" + str(params["scene"]) + "\n" + "\n".join(lines),
-                                  encoding="utf-8")
+                    lines = [l for l in lines if not l.strip().startswith("#场景=")
+                             and not l.strip().startswith("#玩法=")]
+                    head = []
+                    if params.get("scene"):
+                        head.append("#场景=" + str(params["scene"]))
+                    if params.get("style"):
+                        head.append("#玩法=" + str(params["style"]))
+                    sf.write_text("\n".join(head + lines) + "\n", encoding="utf-8")
             # 字幕场景/玩法：同步进 settings.json，子进程启动时读取
             if kind == "mix" and (params.get("scene") or params.get("style")):
                 import config_store
@@ -964,7 +976,7 @@ class Handler(BaseHTTPRequestHandler):
             folder = data.get("folder", "projects")
             # 白名单：只允许打开工具内已知的目录，不接受任意路径
             ALLOW_FOLDERS = {"projects", "投料口", "mixcut/clips", "vlog/clips",
-                             "品牌素材", "vlog", "mixcut", "edl", "vlog/_tmp"}
+                             "品牌", "vlog", "mixcut", "edl", "vlog/_tmp"}
             if folder not in ALLOW_FOLDERS:
                 self._json({"ok": False, "msg": "目录不在允许范围"}, 400); return
             d = ROOT / folder

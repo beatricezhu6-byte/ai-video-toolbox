@@ -145,6 +145,11 @@
 - **一键出片必须校验返回码 + 产物 freshness，失败就 return 1。** 不看 returncode、只看旧成片还在，就会"假成功"；必须确认产物 mtime 晚于任务开始且非空，只打一次 OK。投料口遍历规则（one_click 的 rglob 与 vlog_make 的 WB_RECURSE）必须一致，否则认出子夹素材却报"没有视频"。
 - **配音失败必须回落，缺句必须判失败。** MeloTTS 拿不到音频就回落 edge/pyttsx3，不能 `return None`；有任意一句配音失败，整片不出、不归档——缺句的成片照常 exit 0 是最隐蔽的报废。requirements 要列全实际依赖，check_env 对齐实际 import，端口被占用要判明是不是工作台自己，别两侧都判 OK。
 - **拍摄时间排序解析 ffmpeg 的 `creation_time` 必须 lstrip(": ")，且统一返回 float。** 原始行是 `creation_time  : 2026-...`，不剥冒号 `fromisoformat` 必败、"按拍摄时间"从未生效；成功 float + 失败 str 混用会在混合素材上抛 TypeError。时区缺失按 UTC 兜底。
+- **文案页点"生成"前必须先把文本框存进 script.txt。** 标签写着"自动保存"，runMix/runBatch 就得先 `await saveScript(false)` 再 run；只改文本框不写文件，出的还是旧文案。saveScript 加 showAlert 参数支持静默保存，别每次弹窗。
+- **AI 写文案完成后必须无条件刷新文本框，用任务 stamp 去重。** 它写的是 mixcut/script.txt，文本框留旧内容的话用户一点"保存文案"就把 AI 稿覆盖回去。别依赖 curKind（用户可能切页）或 doneKey，单独记 `_scriptStamp`。
+- **打开文件夹的目录名要和磁盘上的真实目录逐字一致。** 前端 `openBrandFolder` 传的名字、`/api/openfolder` 白名单项必须都写"品牌"——写成"品牌素材"会被白名单拒绝或打开空夹。改这类路径先 ls 确认真实目录名。
+- **auto-editor 去静音必须显式 `--ffmpeg-location` 指向项目自带 ffmpeg_libass.exe。** 本机 PATH 里没有 ffmpeg，不加就报 "No ffmpeg found"（视频本身没问题）；同时这类环境报错别被 ffmpeg 关键词误判成"检查素材格式"，要先排除 "no ffmpeg found"/"on path"/"ffmpeg-location" 等环境特征。
+- **字幕玩法 `#玩法=` 是 mix_cut 的最高优先级 override。** 前端选"色块字/box"必须同步改写 script.txt 的 `#玩法=` 行，只写 settings.json 会被文件里的旧玩法盖掉（选色块字仍出经典大字）。同理 `#场景=` 也一并同步。
 
 ## 八、环境约束
 
