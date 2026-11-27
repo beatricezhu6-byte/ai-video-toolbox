@@ -476,17 +476,21 @@ def main():
                         print(f"       [画面匹配·CLIP] {hint} -> {picked}（识别为: {cn}）")
             except Exception as e:
                 print("       [画面匹配失败]", e)
+        # 只有上面所有「认画面」的路径都没命中（idx 仍 None）时才走兜底。
+        # 以前先无条件 idx=i%len，再 `if hint: ... elif mode in 智能`——autohint 每句都给
+        # 非空 hint，智能分支永远不执行，选「智能匹配」实际等同顺序轮播。
+        # 注意：有视觉索引时上面已按画面配对，这里不会覆盖——只在没索引时按文件名兜底。
         if idx is None:
-            idx = i % len(clips)
+            if mode in ("智能", "zhineng"):
+                idx = keyword_match(line, [c.name for c in clips])
+                toks = re.findall(r"[\u4e00-\u9fa5]{2,}|[a-zA-Z]{2,}", line.lower())
+                if idx in used or not any(t in clips[idx].name.lower() for t in toks):
+                    idx = next((k for k in range(len(clips)) if k not in used), idx % len(clips))
+                print(f"       [智能匹配·文件名兜底] {line[:12]} -> {clips[idx].name}")
+            else:
+                idx = i % len(clips)
         if hint:
             print(f"       [画面意图] {hint}")
-        elif mode in ("智能", "zhineng"):
-            idx = keyword_match(line, [c.name for c in clips])
-            toks = re.findall(r"[\u4e00-\u9fa5]{2,}|[a-zA-Z]{2,}", line.lower())
-            if idx in used or not any(t in clips[idx].name.lower() for t in toks):
-                idx = next((k for k in range(len(clips)) if k not in used), idx % len(clips))
-        else:
-            idx = i % len(clips)
         src = clips[idx]
         used.append(idx)
         print(f"       画面: {src.name}")
@@ -604,21 +608,10 @@ def main():
     except Exception as e:
         print("[镜头表写入失败]", e)
 
-    # BGM + 人声闪避：说话时压低音乐、停顿回升（复用 vlog_make 的成熟实现）
-    # 从 settings.json 的 vlog 段读配置，和 VLOG 链路共用唯一真相源
-    _c = _cfg.load().get("vlog", {})
-    _duck = _os.environ.get("WB_DUCK_BGM", str(_c.get("duck_bgm", True))).lower() in ("1", "true", "yes", "on")
-    _bgm_path = Path(__file__).parent / "vlog/bgm.mp3"
-    if _duck and _bgm_path.exists():
-        try:
-            import vlog_make
-            _vol = float(_os.environ.get("WB_BGM_VOL", _c.get("bgm_vol", 0.15)))
-            dur = final.duration
-            print(f"BGM: {_bgm_path.name} (音量 {_vol}, 人声闪避)")
-            vlog_make.duck_bgm_mix(str(out), str(_bgm_path), bgm_vol=_vol, duration=dur)
-        except Exception as e:
-            print(f"  [BGM闪避跳过] {str(e)[:80]}")
-
+    # 先把主片和无字幕版都写出来，再对两个文件统一做同一套音频后处理。
+    # 以前只有主片做 BGM 闪避、无字幕版完全裸音，而且全链路没有响度归一化——
+    # 结果文案片响度 -19.6 LUFS，过不了自己的 QC 门禁（阈值偏离 >3LU 判 FAIL）。
+    nosub = None
     if NO_SUB_VER and len(clean_parts) == len(audio_parts):
         print("额外输出无字幕版...")
         clean_video = concatenate_videoclips(clean_parts, method="compose")
@@ -628,6 +621,28 @@ def main():
         clean_final.write_videofile(str(nosub), fps=FPS, codec="libx264", audio_codec="aac",
                                     ffmpeg_params=["-movflags", "+faststart", "-pix_fmt", "yuv420p"])
         print("[OK] 无字幕版:", nosub)
+
+    # BGM + 人声闪避 + 响度归一化：主片、无字幕版一视同仁（复用 vlog_make 成熟实现）
+    # 从 settings.json 的 vlog 段读配置，和 VLOG 链路共用唯一真相源
+    _c = _cfg.load().get("vlog", {})
+    _duck = _os.environ.get("WB_DUCK_BGM", str(_c.get("duck_bgm", True))).lower() in ("1", "true", "yes", "on")
+    _norm = _os.environ.get("WB_LOUD_NORM", "1").lower() in ("1", "true", "yes", "on")
+    _bgm_path = Path(__file__).parent / "vlog/bgm.mp3"
+    try:
+        import vlog_make
+        _vol = float(_os.environ.get("WB_BGM_VOL", _c.get("bgm_vol", 0.15)))
+        for tag, fp, dur in (("主片", out, final.duration),
+                             ("无字幕版", nosub, clean_final.duration if nosub else 0)):
+            if fp is None:
+                continue
+            if _duck and _bgm_path.exists():
+                print(f"[{tag}] BGM: {_bgm_path.name} (音量 {_vol}, 人声闪避)")
+                vlog_make.duck_bgm_mix(str(fp), str(_bgm_path), bgm_vol=_vol, duration=dur)
+            if _norm:
+                print(f"[{tag}] 响度归一化到 -14 LUFS")
+                vlog_make.normalize_loudness(str(fp), -14)
+    except Exception as e:
+        print(f"  [音频后处理跳过] {str(e)[:80]}")
     return 0
 
 

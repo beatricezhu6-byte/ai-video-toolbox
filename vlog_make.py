@@ -112,14 +112,68 @@ def sort_clips(files):
     return sorted(files, key=shot_time)
 
 
-def fit_frame(v):
-    """按输出尺寸等比铺满 + 居中裁剪；竖屏横屏都适用，不变形不留黑边。"""
+def video_rotation(path):
+    """读手机拍摄素材的 rotation 元数据（0/90/180/270），用 PyAV，不额外装 ffprobe。
+    手机竖拍常把画面存成横向 + rotation=90，不读它成片会躺倒。"""
+    try:
+        import av
+        with av.open(str(path)) as c:
+            for s in c.streams:
+                if s.type != "video":
+                    continue
+                sd = getattr(s, "side_data", {}) or {}
+                for k in ("Display Matrix", "rotation"):
+                    if k in sd:
+                        r = int(sd[k]) if k == "rotation" else int(getattr(sd[k], "rotation", 0))
+                        return r % 360
+                # 退路：从 display matrix 的 3x3 数据推角度
+                dm = sd.get("Display Matrix")
+                if dm is not None:
+                    data = getattr(dm, "matrix", None)
+                    if data and len(data) >= 4:
+                        import math
+                        a = math.degrees(math.atan2(float(data[1]), float(data[0])))
+                        return int(round(a)) % 360
+    except Exception:
+        pass
+    return 0
+
+
+def fit_frame(v, path=None):
+    """统一到输出尺寸。
+    - 先按 rotation 元数据转正（手机竖拍常存成横画幅 + rotation=90）。
+    - 方向匹配（宽高比差异<=15%）：等比铺满 + 居中裁剪，画面不留边。
+    - 方向冲突（如 16:9 片里放 9:16 素材）：模糊铺底 + 原画完整居中，
+      少数方向素材不再被硬裁掉画面（老大要求"竖素材完整可见、不变形"）。
+    """
+    # rotation 转正：90/270 交换宽高，180 直接翻
+    rot = video_rotation(path) if path else 0
+    if rot:
+        v = v.rotate(rot, expand=True)
     vw, vh = v.size
-    scale = max(OUT_W / vw, OUT_H / vh)   # 取较大缩放，保证铺满
-    nw, nh = int(vw * scale), int(vh * scale)
-    v = v.resize((nw, nh))
-    x, y = (nw - OUT_W) // 2, (nh - OUT_H) // 2
-    return v.crop(x1=x, y1=y, x2=x + OUT_W, y2=y + OUT_H)
+    src_ratio = vw / vh if vh else 1
+    out_ratio = OUT_W / OUT_H
+    diff = abs(src_ratio - out_ratio) / max(src_ratio, out_ratio)
+    if diff <= 0.15:
+        # 方向接近：等比铺满居中裁（原来的行为，不变形不留边）
+        scale = max(OUT_W / vw, OUT_H / vh)
+        nw, nh = int(vw * scale), int(vh * scale)
+        v = v.resize((nw, nh))
+        x, y = (nw - OUT_W) // 2, (nh - OUT_H) // 2
+        return v.crop(x1=x, y1=y, x2=x + OUT_W, y2=y + OUT_H)
+    # 方向冲突：背景铺满+模糊，前景等比缩小完整居中（contain）
+    from moviepy.editor import CompositeVideoClip
+    scale_bg = max(OUT_W / vw, OUT_H / vh)
+    bg = v.resize((int(vw * scale_bg), int(vh * scale_bg)))
+    bg = bg.crop(x1=(bg.w - OUT_W) // 2, y1=(bg.h - OUT_H) // 2,
+                 x2=(bg.w - OUT_W) // 2 + OUT_W, y2=(bg.h - OUT_H) // 2 + OUT_H)
+    # 降采样再放大 = 天然模糊，无需额外依赖（把背景虚化，前景才突出）
+    bg = bg.resize((max(2, OUT_W // 12), max(2, OUT_H // 12))).resize((OUT_W, OUT_H))
+    scale_fg = min(OUT_W / vw, OUT_H / vh)
+    fg = v.resize((max(1, int(vw * scale_fg)), max(1, int(vh * scale_fg))))
+    fg = fg.set_position(("center", "center"))
+    print(f"       [混方向] 原画 {vw}x{vh} 方向差异 {diff:.0%}，模糊铺底+原画居中")
+    return CompositeVideoClip([bg, fg], size=(OUT_W, OUT_H))
 
 
 def smart_crop(v, fps=None):
@@ -464,7 +518,7 @@ def main():
             if VERTICAL and SMART_CROP:
                 v = smart_crop(v, fps=FPS)   # 竖屏+人脸跟踪
             else:
-                v = fit_frame(v)             # 横屏/普通：居中裁剪
+                v = fit_frame(v, str(srcp))  # 传路径以读 rotation + 判断方向是否冲突
             parts.append(v)
         except Exception as e:
             print(f"  [跳过坏素材] 第 {i+1} 段 {srcp.name} 打不开：{str(e)[:100]}")

@@ -21,7 +21,7 @@ RETRYABLE = [
     "broken pipe", "connection reset", "临时不可用",
 ]
 FATAL = [
-    "找不到素材", "没有素材", "没有可拼接", "文案是空的", "文件不存在",
+    "找不到素材", "素材文件夹不存在", "没有素材", "没有可拼接", "文案是空的", "文件不存在",
     "file not found", "invalid data", "素材打不开", "素材损坏",
     "unsupported codec", "不支持的编码", "参数无效", "参数错误",
     "decoder not found", "unknown encoder", "IP address",

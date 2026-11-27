@@ -125,6 +125,10 @@ if __name__ == "__main__":
         print(json.dumps(e, ensure_ascii=False, indent=2))
     elif cmd == "make":
         folder = sys.argv[2] if len(sys.argv) > 2 else "vlog/clips"
+        # 路径写错时先检查再 iterdir，别让 FileNotFoundError 直接抛到前台（错误分类会变成 unknown）
+        if not (ROOT / folder).is_dir():
+            print(f"[X] 找不到素材文件夹: {folder}")
+            sys.exit(1)
         files = sorted(p for p in (ROOT / folder).iterdir()
                        if p.suffix.lower() in {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv"})
         e = build_from_sources(files, {"folder": folder, "orient": "auto"})

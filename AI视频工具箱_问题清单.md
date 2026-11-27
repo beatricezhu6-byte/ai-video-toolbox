@@ -340,3 +340,25 @@ exit=0
 | 依赖/测试文件盘点 | requirements 缺 5 个实际依赖；`test_qc_script.py` 等测试文件不存在 |
 
 > 副作用说明：走查中移动过的 `README.md` 已按原字节还原；`settings.json`、`mixcut/script.txt` 已还原（597 字节 CRLF）；投料口恢复为空；测试中间件移到 `_tmp/审查残留_20261126/`；测试成片作为证据保留在成片库。
+
+---
+
+## 七、遗留问题修复记录（2026-11-27）
+
+按「遗留问题与解决方案」清单，A/B/C 全部修完并逐项真跑验收：
+
+| 项 | 修法 | 验收结果 |
+|---|---|---|
+| A5 响度（优先） | `mix_cut.py` 抽 `_post_audio` 逻辑，主片+无字幕版统一 BGM 闪避后调 `vlog_make.normalize_loudness(-14)` | 新片主片 -14.01 / 无字幕 -14.02 LUFS，QC 结论「通过」（原来 -19.6 FAIL） |
+| A1 EDL 错误路径 | 工作台 `edl_make` 改走 `vlog_make.py --make-edl`（已有 is_dir 保护）；`edl.py make` 也补 is_dir；batch.py FATAL 加「素材文件夹不存在」 | 传错夹只输出一行中文、exit 1、无 traceback、分类 fatal（原 unknown） |
+| A3 发布包反馈 | 成片库加 `liblog/libstat/libelapsed`，TASKS.publish 映射到本页；run() 点发布时展开日志框 | DOM 映射静态确认、真跑发布包 result=ok（9种尺寸+3封面+ZIP全产出） |
+| A2 智能匹配 | 把模式判断提前到 `if idx is None`，`if hint` 只打印；有索引走画面不受影响，无索引智能模式才按文件名兜底 | 不建索引跑 zhineng，日志出现 `[智能匹配·文件名兜底]`；顺序模式结果不变 |
+| A4 混方向硬裁 | `vlog_make.fit_frame` 加 rotation 读取(PyAV)；宽高比差异>15% 走模糊铺底+原画居中，差异小仍居中裁剪 | 16:9+9:16 混放出片，抽帧确认竖素材人物完整居中、两侧模糊铺底、无变形 |
+| B1 无字幕版BGM | 随 A5 统一后处理，无字幕版也走闪避+归一化 | 同上，无字幕版有 BGM 且 -14.02 LUFS |
+| B2 QC报告矛盾 | 标题「未通过项」改「待人工确认」；skip 单独输出 `[SKIP]` 不进 warnings | 通过片报告干净无矛盾；响度 FAIL 片仍正确判不通过 |
+| B3 一键提示 | one_click 提示改「按多数素材方向判定」 | 文案一致 |
+| C1 客户素材夹 | `batch_variants.pick_folder` 的 `i==0` 改 `i==1`（调用从1开始） | 单测第一版用客户夹、第二版用预设夹 |
+| C2 一条龙旧片 | 删「projects 最新 AI解说_*.mp4」回退，本次没产物直接判失败 | 静态确认 |
+| C3 .webm 漏掉 | `mix_with_index` 从 `mix_cut` 导入 VIDEO_EXT（唯一真相源） | 单测含 .webm、导入关系确认 |
+
+**边界说明**：A4 的 rotation 读取逻辑覆盖 PyAV 12 的两种 side_data 键并从 display matrix 推角度，但本机环境造不出带 rotation 元数据的测试素材（ffmpeg 精简版不支持写 rotate），该项代码已就位、未做真机素材实测；混方向不硬裁已用真实竖素材实测通过。

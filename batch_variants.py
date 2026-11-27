@@ -60,7 +60,7 @@ def pick_folder(primary, style, i):
 
     客户没填具体素材夹（或填的是根目录）时，三版各用预设批次，画面差异最大。
     """
-    if primary and i == 0:
+    if primary and i == 1:   # 调用侧从 1 开始编号（见下方 enumerate(..., 1)），第一版是 i==1
         p = primary if primary.is_absolute() else ROOT / primary
         if p.is_dir() and p.name not in ("clips",) and any(p.glob("*.mp4")):
             return p

@@ -398,7 +398,9 @@ summary::-webkit-details-marker{color:var(--accent)}
     <h2>发布素材包</h2>
     <div class="hint">一条成片一次出齐：9:16 竖屏 + 16:9 横屏 + 1:1 方屏（横转竖用模糊铺底不裁画面）+ 3 张封面 + 标题/简介/话题文案 + ZIP。纯本地。</div>
     <label>成片完整路径</label><input type="text" list="fileList" id="pubvideo" placeholder="C:\path\to\成片.mp4">
+    <div class="status"><span id="libstat" class="badge">待命</span><span id="libelapsed"></span></div>
     <div class="actions"><button class="ghost" onclick="run('publish')">生成发布包</button></div>
+    <pre id="liblog" class="log" style="display:none;margin-top:10px;max-height:220px"></pre>
   </div>
   <div class="card">
     <h2>黄金样本验收</h2>
@@ -479,7 +481,9 @@ const TASKS={
   qc_look:{log:'tlog',stat:'tstat',el:'telapsed'},qc_pair:{log:'tlog',stat:'tstat',el:'telapsed'},
   qc_script:{log:'tlog',stat:'tstat',el:'telapsed'},shots:{log:'tlog',stat:'tstat',el:'telapsed'},
   placard:{log:'tlog',stat:'tstat',el:'telapsed'},vision:{log:'tlog',stat:'tstat',el:'telapsed'},
-  vlog_sub:{log:'tlog',stat:'tstat',el:'telapsed'},publish:{log:'tlog',stat:'tstat',el:'telapsed'}
+  vlog_sub:{log:'tlog',stat:'tstat',el:'telapsed'},
+  // 发布按钮在成片库页，日志/状态必须回写本页，不能写剪辑工具页（用户点了看不到反馈）
+  publish:{log:'liblog',stat:'libstat',el:'libelapsed'}
 };
 const logIds=Object.fromEntries(Object.entries(TASKS).map(([k,v])=>[k,v.log]));
 const statIds=Object.fromEntries(Object.entries(TASKS).map(([k,v])=>[k,v.stat]));
@@ -512,7 +516,9 @@ async function run(kind,params){
   const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();
   if(!d.ok){alert(d.msg||'启动失败');return;}
-  $(''+logIds[kind]).textContent = d.queued>0 ? ('已排队，前面还有 '+d.queued+' 个任务…') : '启动中…';
+  const lb=$(logIds[kind]);
+  if(kind==='publish' && lb) lb.style.display='block';  // 发布日志框默认隐藏，点发布时展开
+  if(lb) lb.textContent = d.queued>0 ? ('已排队，前面还有 '+d.queued+' 个任务…') : '启动中…';
   loadQueue();
 }
 async function clearQueue(){

@@ -198,13 +198,16 @@ def run(path, sheet=None, ass=None, want_hash=False):
     if lvl == "warn":
         warnings.append(f"字幕：{msg}")
     elif lvl == "skip":
-        warnings.append(f"字幕未验收：{msg}")
+        # skip 是"该项不适用/无文件可查"，不是待确认的问题。以前塞进 warnings
+        # 会出现"结论通过"却挂着"未通过项"的自相矛盾报告。
+        lines.append(f"[SKIP] 字幕未验收：{msg}")
     if want_hash:
         hs = hash_frames(p)
         lines.append(f"[INFO] 帧哈希(确定性核验用): {','.join(hs)}")
-    # 未通过项明确列出——门禁不能只把 warn 埋在明细里、末尾还报"通过"
+    # warn 只是需人工确认，不影响 all_ok（只有 fail 影响结论）。标题别叫"未通过项"，
+    # 否则和"结论通过"矛盾。
     if warnings:
-        lines.append(f"[未通过项] {len(warnings)} 项需人工确认：" + "；".join(warnings))
+        lines.append(f"[待人工确认] {len(warnings)} 项：" + "；".join(warnings))
     return all_ok, lines
 
 

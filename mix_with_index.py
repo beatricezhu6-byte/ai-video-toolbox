@@ -61,8 +61,11 @@ def main():
         data = json.loads(idx.read_text(encoding="utf-8"))
         dups = data.get("duplicates", [])
         drop = {d["b"] for d in dups}   # 每组重复留 a 剔 b
+        # 扩展名直接复用 mix_cut 的唯一真相源，避免两处清单漂移漏掉 .webm
+        # （以前这里少了 .webm，去重时 .webm 素材整段消失）。
+        from mix_cut import VIDEO_EXT
         files = [p for p in clips_dir.iterdir()
-                 if p.suffix.lower() in (".mp4", ".mov", ".avi", ".mkv", ".flv")
+                 if p.suffix.lower() in VIDEO_EXT
                  and not p.name.startswith(".")]
         kept = [p for p in files if p.name not in drop]
         if dups and kept:

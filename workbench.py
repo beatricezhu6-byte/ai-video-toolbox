@@ -223,11 +223,13 @@ def run_task(cmd, task_name, extra_env=None, context=None):
                 log(f"[归档失败] {e}")
         # 一条龙：脚本自己写进 projects/，这里补验收（不重复归档）
         if task_name.startswith("一条龙"):
+            # 只验收本次 [OK] 记录的产物。以前抓不到就回退"projects 最新 AI解说_*.mp4"，
+            # 会把上次成功的旧片当本次成果验收通过（和文案/VLOG 的 mtime 守卫同类问题）。
             target = Path(made["path"]) if made["path"] else None
             if not target or not target.exists():
-                proj = ROOT / "projects"
-                target = max(proj.glob("AI解说_*.mp4"), key=lambda x: x.stat().st_mtime, default=None) if proj.is_dir() else None
-            if target and target.exists():
+                log("[验收失败] 本次没有产出成片，不拿旧片充数")
+                ok = False
+            else:
                 good, msg = verify_video(target)
                 log(f"[验收] {target.name} {msg}" if good else f"[验收失败] {target.name} {msg}")
                 ok = ok and good
@@ -754,7 +756,10 @@ class Handler(BaseHTTPRequestHandler):
                 "auto_vlog": [str(PY), "auto_vlog.py",
                               data.get("folder", "vlog/clips"), data.get("topic", "一段日常vlog")]
                              + (["--resume"] if data.get("resume") else []),
-                "edl_make": [str(PY), "edl.py", "make", data.get("folder", "vlog/clips")],
+                # 生成决策表走 vlog_make 的 --make-edl：它有 is_dir 保护，传错文件夹只给中文提示、
+                # 不再抛 traceback；且复用统一素材扫描逻辑。别直接调 edl.py make（无校验）。
+                "edl_make": [str(PY), "vlog_make.py", data.get("folder", "vlog/clips"),
+                             "vlog_final.mp4", "--make-edl"],
                 "edl_render_v": [str(PY), "vlog_make.py", data.get("folder", "vlog/clips"),
                                  "vlog_final.mp4", "vertical", "--from-edl", data.get("edl", "")],
                 "edl_render_h": [str(PY), "vlog_make.py", data.get("folder", "vlog/clips"),

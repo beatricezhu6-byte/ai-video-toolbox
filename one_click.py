@@ -75,7 +75,7 @@ def main():
 
     orient = detect_orientation(inbox)
     label = "横屏 16:9" if orient == "horizontal" else "竖屏 9:16"
-    print(f"[2/3] 自动识别为{label}（方向随第一段素材）", flush=True)
+    print(f"[2/3] 自动识别为{label}（按多数素材方向判定）", flush=True)
 
     # vlog_make 接受一个文件夹；投料口可能有子文件夹，用 WB_RECURSE 让它也递归扫，
     # 和上面的 rglob 保持一致（否则认出素材却报"没有视频"，上游旧片还在就假成功）。
