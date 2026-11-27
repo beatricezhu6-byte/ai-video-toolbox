@@ -148,7 +148,7 @@
 - **文案页点"生成"前必须先把文本框存进 script.txt。** 标签写着"自动保存"，runMix/runBatch 就得先 `await saveScript(false)` 再 run；只改文本框不写文件，出的还是旧文案。saveScript 加 showAlert 参数支持静默保存，别每次弹窗。
 - **AI 写文案完成后必须无条件刷新文本框，用任务 stamp 去重。** 它写的是 mixcut/script.txt，文本框留旧内容的话用户一点"保存文案"就把 AI 稿覆盖回去。别依赖 curKind（用户可能切页）或 doneKey，单独记 `_scriptStamp`。
 - **打开文件夹的目录名要和磁盘上的真实目录逐字一致。** 前端 `openBrandFolder` 传的名字、`/api/openfolder` 白名单项必须都写"品牌"——写成"品牌素材"会被白名单拒绝或打开空夹。改这类路径先 ls 确认真实目录名。
-- **auto-editor 去静音必须显式 `--ffmpeg-location` 指向项目自带 ffmpeg_libass.exe。** 本机 PATH 里没有 ffmpeg，不加就报 "No ffmpeg found"（视频本身没问题）；同时这类环境报错别被 ffmpeg 关键词误判成"检查素材格式"，要先排除 "no ffmpeg found"/"on path"/"ffmpeg-location" 等环境特征。
+- **去静音要双保险：workbench 启动 `import env_boot` + silence 命令显式 `--ffmpeg-location`。** env_boot 导入即把 `.venv/Scripts`（含 ffmpeg.exe）加进 PATH，子进程继承后 auto-editor/Whisper 能找到 ffmpeg；再加 `--ffmpeg-location ROOT/ffmpeg_libass.exe` 兜底。只把项目根加进 PATH 没用——auto-editor 找的是 `ffmpeg.exe`，它在 `.venv/Scripts` 不在根目录。同时这类环境报错别被 ffmpeg 关键词误判成"检查素材格式"，要先排除 "no ffmpeg found"/"on path"/"ffmpeg-location" 等环境特征。
 - **字幕玩法 `#玩法=` 是 mix_cut 的最高优先级 override。** 前端选"色块字/box"必须同步改写 script.txt 的 `#玩法=` 行，只写 settings.json 会被文件里的旧玩法盖掉（选色块字仍出经典大字）。同理 `#场景=` 也一并同步。
 
 ## 八、环境约束

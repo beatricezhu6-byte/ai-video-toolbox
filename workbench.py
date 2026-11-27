@@ -13,6 +13,10 @@ from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
 
+# 启动即把带 ffmpeg 的目录加进 PATH：子进程（auto-editor/Whisper 等）继承后不再报
+# "No ffmpeg found"。env_boot 导入时自动执行 ensure_ffmpeg_path()。
+import env_boot  # noqa: F401
+
 ROOT = Path(__file__).parent
 PY = ROOT / ".venv/Scripts/python.exe"
 HOST, PORT = "127.0.0.1", 8765

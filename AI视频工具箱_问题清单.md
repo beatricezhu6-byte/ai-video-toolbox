@@ -372,7 +372,7 @@ exit=0
 | 改文案点生成仍用旧文案 | runMix 直接 run，文本框没写进 script.txt | runMix/runBatch 先 `await saveScript(false)` | 真跑配音是新文案 |
 | AI 写文案后文本框不刷新、保存覆盖 AI 稿 | 刷新靠 doneKey/curKind，切页漏 | 独立 `_scriptStamp` 跟踪 stamp，无条件 loadScript | 真跑 writer 后 script.txt 更新 |
 | 品牌文件夹打开空夹 | 前端+白名单写"品牌素材"，真实目录是"品牌" | 两处都改"品牌" | 白名单拒绝旧名、允许新名 |
-| 去静音报 No ffmpeg found + 误报 | auto-editor 从 PATH 找 ffmpeg；环境错被套素材格式提示 | 命令加 `--ffmpeg-location`；环境错先排除再判素材 | silence result=ok、无误报 |
+| 去静音报 No ffmpeg found + 误报 | auto-editor 从 PATH 找 ffmpeg；环境错被套素材格式提示 | workbench 启动 `import env_boot`（把 .venv/Scripts 加进 PATH）+ 命令加 `--ffmpeg-location`；环境错先排除再判素材 | silence result=ok、rc=0、无误报 |
 | 选色块字出片仍经典大字 | script.txt 写死 `#玩法=bold-center` 覆盖前端选择 | mix 开始时同步改写 script.txt 的 #场景/#玩法 行 | 日志 override=box，抽帧黄底黑字生效 |
 
 回归：HTML id 去重无重复、JS/Python 语法过。测试状态已还原清理。
