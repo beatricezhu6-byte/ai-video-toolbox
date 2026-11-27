@@ -550,7 +550,8 @@ async function loadQueue(){
       html+='<div class="hint" style="margin-top:10px">最近完成</div>';
       hist.forEach(t=>{
         const mark=t.result==='ok'?'done':'fail';
-        const txt=t.result==='ok'?'完成':'失败';
+        // 归档任务标"已归档"，工具任务只标"完成"，别让去静音也显示归档误导
+        const txt=t.result==='ok'?(t.archive?'已归档':'完成'):'失败';
         html+=`<div class="clip-item"><span class="badge ${mark}">${txt}</span> ${esc(t.name)} <span class="empty">${esc(t.time||'')}</span></div>`;
       });
     }
@@ -650,7 +651,10 @@ async function poll(){
       if(s.running){setStat(curKind,'运行中','run');}
       else{
         const ok=s.result==='ok' || (s.result===null && s.returncode===0);
-        setStat(curKind, ok?('已归档'):('失败'+(s.error_class==='retryable'?'(可重试)':'')), ok?'done':'fail');
+        // 只有真正归档的任务才说"已归档"。去静音/QC/去重等工具任务也会 result=ok，
+        // 但没有 archive，以前一律写"已归档"是误导（审查第4/7条）。
+        const successText = ok ? (s.archive ? '已归档' : '已完成') : ('失败'+(s.error_class==='retryable'?'(可重试)':''));
+        setStat(curKind, successText, ok?'done':'fail');
         const rh=$('retryHint'); if(rh) rh.textContent = s.error_msg||'';
         // 完成回调只跑一次（用 task+时间戳区分重跑），别每秒重复 fetch
         const doneKey=curKind+'|'+s.stamp;

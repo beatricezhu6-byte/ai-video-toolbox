@@ -552,7 +552,10 @@ def main():
                                 video_w=OUT_W, video_h=OUT_H,
                                 scene_name=scene_name, style=SUB_STYLE,
                                 template=SUB_TEMPLATE,
-                                style_override=style_name, scene_override=scene_name)
+                                # 优先级：文案手写 #玩法= > 下拉玩法(settings.style) > 模板自带 style。
+                                # 模板(如"经典大字")自带 bold-center，若不加这一层，下拉选的 box
+                                # 会被模板 style 盖掉——用户白调。手写仍最高（README 单条覆盖承诺）。
+                                style_override=style_name or SUB_STYLE, scene_override=scene_name)
                 final_part = VideoFileClip(str(burned)).subclip(0, dur)
                 video_parts.append(final_part)
                 # 记下这段的字幕 ASS + 起点，稍后合并成全片 ASS 放成片旁，

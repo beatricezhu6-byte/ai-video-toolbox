@@ -125,6 +125,12 @@ def run_task(cmd, task_name, extra_env=None, context=None):
                 s = s.strip()
                 if not s or ("%" in s and "it/s" in s):
                     continue
+                # auto-editor 进度条（⏳Creating new video |██| 94% ETA ...）和它的英文
+                # warning 别刷进工作台日志——用户看不懂，还以为是出错（审查三.3）。
+                if ("ETA" in s and "%" in s) or s.startswith("⏳") or "█" in s:
+                    continue
+                if s.startswith("Warning!") or "Could not find application" in s:
+                    continue
                 log(s)
                 if s.startswith("[OK]") and ".mp4" in s:
                     tok = next((x for x in s.split() if x.lower().endswith(".mp4")), None)
@@ -758,7 +764,9 @@ class Handler(BaseHTTPRequestHandler):
                 # auto_editor 默认从 PATH 找 ffmpeg，本机只有工具箱的 ffmpeg_libass.exe，
                 # 不加 --ffmpeg-location 会报 "No ffmpeg found"（视频本身没问题）。
                 "silence": [str(PY), "-m", "auto_editor", data.get("video", ""), "--margin", "0.2s",
-                            "--ffmpeg-location", str(ROOT / "ffmpeg_libass.exe")],
+                            "--ffmpeg-location", str(ROOT / "ffmpeg_libass.exe"),
+                            # 别让 auto-editor 跑完尝试打开播放器（沙箱里必失败，刷一行英文 warning）
+                            "--no-open"],
                 "autocut": [str(PY), "simple_cut.py", data.get("video", "")],
                 "writer": [str(PY), "local_writer.py",
                            data.get("folder", "vlog/clips"), data.get("topic", "一段日常vlog"), "4"],
@@ -842,22 +850,11 @@ class Handler(BaseHTTPRequestHandler):
                 if _vidx.exists():
                     extra_env["WB_VISION_INDEX"] = str(_vidx)
                     log(f"[视觉索引] 用 {_vidx}")   # pythonw 下 print 无控制台，写进前端日志
-            # 文案场景/玩法：写进 script.txt 头部（保留其余内容）。
-            # 玩法必须同步改文件里的 #玩法= 行——mix_cut 里 #玩法= 是最高优先级 override，
-            # 只改 settings.json 会被文件里的旧玩法覆盖（用户选"色块字"出的还是经典大字）。
-            if kind == "mix" and (params.get("scene") or params.get("style")):
-                sf = ROOT / "mixcut/script.txt"
-                if sf.exists():
-                    lines = sf.read_text(encoding="utf-8").splitlines()
-                    lines = [l for l in lines if not l.strip().startswith("#场景=")
-                             and not l.strip().startswith("#玩法=")]
-                    head = []
-                    if params.get("scene"):
-                        head.append("#场景=" + str(params["scene"]))
-                    if params.get("style"):
-                        head.append("#玩法=" + str(params["style"]))
-                    sf.write_text("\n".join(head + lines) + "\n", encoding="utf-8")
-            # 字幕场景/玩法：同步进 settings.json，子进程启动时读取
+            # 字幕场景/玩法：下拉值只写 settings.json 作"默认值"，绝不碰 script.txt。
+            # mix_cut 里 SUB_STYLE 读 settings.json 当默认，script.txt 首行 #玩法=/#场景=
+            # 作为单条 override 传 style_override/scene_override，天然"手写优先"。
+            # 以前这里改写 script.txt 会删掉用户手写的 #玩法=、重排头部、统一 LF，
+            # 毁掉 README 承诺的"首行单条覆盖"——下拉只能是未写时的默认。
             if kind == "mix" and (params.get("scene") or params.get("style")):
                 import config_store
                 cfg = config_store.load()
@@ -960,6 +957,19 @@ class Handler(BaseHTTPRequestHandler):
                 new += ".mp4"
             try:
                 f.rename(proj / new)
+                # 伴随文件跟主片一起改名，否则 QC 字幕门禁（同名 .ass）、画面对配（同名
+                # _镜头表.json）、无字幕版都找不到——"看记录/画面对配"会断链（审查第6条）。
+                old_stem, new_stem = f.stem, Path(new).stem
+                for suffix in (".ass", "_无字幕.mp4", "_镜头表.json", "_画面对配报告.json"):
+                    s = proj / (old_stem + suffix)
+                    if s.is_file():
+                        s.rename(proj / (new_stem + suffix))
+                # 项目记录里的 archive 名同步改，不然 for_archive(新名) 查不到这条片
+                try:
+                    import project_log
+                    project_log.rename_archive(old, new)
+                except Exception:
+                    pass
                 self._json({"ok": True})
             except Exception as e:
                 self._json({"ok": False, "msg": str(e)}, 400)
@@ -972,7 +982,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "msg": "文件无效"}, 400); return
             try:
                 import send2trash
-                send2trash.send2trash(str(f))
+                # 伴随文件一起送回收站，别留孤儿（删了主片还剩 .ass/镜头表/无字幕版）
+                targets = [f]
+                for suffix in (".ass", "_无字幕.mp4", "_镜头表.json", "_画面对配报告.json"):
+                    s = proj / (f.stem + suffix)
+                    if s.is_file():
+                        targets.append(s)
+                for t in targets:
+                    send2trash.send2trash(str(t))
+                # 项目记录里对应条目一起删，避免"看记录"指向已不存在的片
+                try:
+                    import project_log
+                    project_log.remove_archive(name)
+                except Exception:
+                    pass
                 self._json({"ok": True})
             except Exception as e:
                 self._json({"ok": False, "msg": str(e)}, 400)

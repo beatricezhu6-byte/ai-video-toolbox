@@ -149,7 +149,10 @@
 - **AI 写文案完成后必须无条件刷新文本框，用任务 stamp 去重。** 它写的是 mixcut/script.txt，文本框留旧内容的话用户一点"保存文案"就把 AI 稿覆盖回去。别依赖 curKind（用户可能切页）或 doneKey，单独记 `_scriptStamp`。
 - **打开文件夹的目录名要和磁盘上的真实目录逐字一致。** 前端 `openBrandFolder` 传的名字、`/api/openfolder` 白名单项必须都写"品牌"——写成"品牌素材"会被白名单拒绝或打开空夹。改这类路径先 ls 确认真实目录名。
 - **去静音要双保险：workbench 启动 `import env_boot` + silence 命令显式 `--ffmpeg-location`。** env_boot 导入即把 `.venv/Scripts`（含 ffmpeg.exe）加进 PATH，子进程继承后 auto-editor/Whisper 能找到 ffmpeg；再加 `--ffmpeg-location ROOT/ffmpeg_libass.exe` 兜底。只把项目根加进 PATH 没用——auto-editor 找的是 `ffmpeg.exe`，它在 `.venv/Scripts` 不在根目录。同时这类环境报错别被 ffmpeg 关键词误判成"检查素材格式"，要先排除 "no ffmpeg found"/"on path"/"ffmpeg-location" 等环境特征。
-- **字幕玩法 `#玩法=` 是 mix_cut 的最高优先级 override。** 前端选"色块字/box"必须同步改写 script.txt 的 `#玩法=` 行，只写 settings.json 会被文件里的旧玩法盖掉（选色块字仍出经典大字）。同理 `#场景=` 也一并同步。
+- **字幕玩法优先级：文案手写 `#玩法=` > 下拉玩法(settings.style) > 模板自带 style。** 下拉值只写 settings.json 作默认，**绝不改写 script.txt**（会删用户手写的单条覆盖、重排头部、统一 LF）。mix_cut 烧录时传 `style_override=style_name or SUB_STYLE`，这样手写最高、下拉其次、模板兜底；不传 SUB_STYLE 时模板 style（如"经典大字"=bold-center）会盖掉下拉选的 box，用户白调。真跑验过：手写出经典大字、无手写下拉 box 出色块。
+- **成片改名/删除要带上伴随文件 + 项目记录。** 主片 `xxx.mp4` 的 `.ass`(字幕门禁)、`_无字幕.mp4`、`_镜头表.json`(画面对配)、`_画面对配报告.json` 按 stem 命名，只改主片会让 QC/画面对配"看记录"断链；`项目记录.jsonl` 的 archive 名也要同步。project_log 的 `_rewrite` 必须保留原行尾（read_bytes 检测 CRLF/LF），别用 read_text 把整个文件行尾归一化。
+- **工具任务完成别显示"已归档"。** 去静音/QC/去重等 result=ok 但没有 archive，状态条和队列历史一律写"已归档"是误导。只有 `s.archive` 非空才说"已归档"，否则"已完成"。
+- **auto-editor 日志要过滤进度条 + 加 `--no-open`。** 它打印 `⏳Creating new video |██| 94% ETA` 和 `Warning! Could not find application to open file.`；加 --no-open 消 warning，run_task 过滤含 ETA+%、█、⏳开头、Warning! 的行，别让英文噪音刷进工作台。
 
 ## 八、环境约束
 

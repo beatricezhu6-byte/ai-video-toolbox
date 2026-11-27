@@ -63,5 +63,41 @@ def for_archive(name):
     return [r for r in read_all(limit=1000) if r.get("archive") == name]
 
 
+def _rewrite(transform):
+    """逐行改写记录（rename/remove 共用）。失败 best effort，不影响主操作。
+    保留原文件行尾风格（CRLF/LF），改个名不悄悄换掉整个文件的格式。"""
+    if not LOG.exists():
+        return
+    raw = LOG.read_bytes()
+    eol = "\r\n" if b"\r\n" in raw else "\n"
+    lines = [l for l in raw.decode("utf-8").splitlines() if l.strip()]
+    out = []
+    for l in lines:
+        try:
+            rec = json.loads(l)
+        except Exception:
+            out.append(l)   # 坏行原样保留，不丢用户数据
+            continue
+        r = transform(rec)
+        if r is not None:
+            out.append(json.dumps(r, ensure_ascii=False))
+    with LOG.open("w", encoding="utf-8", newline="") as f:
+        f.write(eol.join(out) + (eol if out else ""))
+
+
+def rename_archive(old, new):
+    """成片改名后同步记录里的 archive 名，保持"看记录"对得上。"""
+    def t(rec):
+        if rec.get("archive") == old:
+            rec["archive"] = new
+        return rec
+    _rewrite(t)
+
+
+def remove_archive(name):
+    """成片删除后移除对应记录，避免"看记录"指向不存在的片。"""
+    _rewrite(lambda rec: None if rec.get("archive") == name else rec)
+
+
 if __name__ == "__main__":
     print(json.dumps(read_all(), ensure_ascii=False, indent=2))

@@ -376,3 +376,17 @@ exit=0
 | 选色块字出片仍经典大字 | script.txt 写死 `#玩法=bold-center` 覆盖前端选择 | mix 开始时同步改写 script.txt 的 #场景/#玩法 行 | 日志 override=box，抽帧黄底黑字生效 |
 
 回归：HTML id 去重无重复、JS/Python 语法过。测试状态已还原清理。
+
+---
+
+## 九、审查清单二修复（2026-11-27，用户截图）
+
+| 项 | 修法 | 验收 |
+|---|---|---|
+| 三.1/四.3 玩法副作用 | workbench 不改写 script.txt，下拉只写 settings.json；mix_cut 烧录 `style_override=style_name or SUB_STYLE`（手写>下拉>模板） | 手写 bold-center 出经典大字、无手写下拉 box 出黄底色块（抽帧确认） |
+| 三.2 脚本文件格式被改 | 不再碰 script.txt，无任何重排/换行统一 | script.txt md5 前后不变 |
+| 三.4/四.2 状态条误导 | poll + 队列历史按 archive 非空才标"已归档"，否则"已完成" | 去静音 ok/archive=None → 前端"已完成" |
+| 四.1 改名/删除断链 | rename/delete 连带 .ass/_无字幕/镜头表/配对报告 + 项目记录 archive 名；_rewrite 保留原行尾 | 5 文件同步改名、记录新名可查旧名0、删除全进回收站+记录清0、行尾字节一致 |
+| 三.3 去静音日志噪音 | silence 加 `--no-open`；run_task 过滤 ETA/█/⏳/Warning! 行 | 日志只剩关键步骤+[完成]成功，无英文噪音 |
+
+回归：HTML id 无重复、JS/Python 语法过、5 接口全 200。测试状态已还原清理。
