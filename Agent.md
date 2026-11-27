@@ -153,6 +153,12 @@
 - **成片改名/删除要带上伴随文件 + 项目记录。** 主片 `xxx.mp4` 的 `.ass`(字幕门禁)、`_无字幕.mp4`、`_镜头表.json`(画面对配)、`_画面对配报告.json` 按 stem 命名，只改主片会让 QC/画面对配"看记录"断链；`项目记录.jsonl` 的 archive 名也要同步。project_log 的 `_rewrite` 必须保留原行尾（read_bytes 检测 CRLF/LF），别用 read_text 把整个文件行尾归一化。
 - **工具任务完成别显示"已归档"。** 去静音/QC/去重等 result=ok 但没有 archive，状态条和队列历史一律写"已归档"是误导。只有 `s.archive` 非空才说"已归档"，否则"已完成"。
 - **auto-editor 日志要过滤进度条 + 加 `--no-open`。** 它打印 `⏳Creating new video |██| 94% ETA` 和 `Warning! Could not find application to open file.`；加 --no-open 消 warning，run_task 过滤含 ETA+%、█、⏳开头、Warning! 的行，别让英文噪音刷进工作台。
+- **任务日志/状态必须按任务自己的 kind 路由，不用当前停留的页。** 后端 status 返回 `current_kind`（run_task 写入，enqueue/retry 都传），前端 `s.kind||curKind` 选日志框/状态条/用时条/完成回调。用户在别页点任务或跑着切页，日志都回写任务所属页，不串页。
+- **日志只在用户贴着底部 (<30px) 时才自动滚。** 无条件 scrollTop=scrollHeight 会把回看历史日志的人强拽到底。
+- **品牌配置保存前先校验。** 颜色必须 #RRGGBB（前端正则+后端 /api/settings 双重校验），logo 文件必须存在（在"品牌"文件夹或带路径），加色块预览；别等出片才失败。
+- **出片前把所有界面设置静默落盘。** runMix/runBatch/runVlog 先 `await persistSettings()`，音色等控件 change 也自动保存——用户改了音色不用先点"保存音色设置"。
+- **失败重试按钮无失败时禁用；失败原因要给中文分类。** retryBtn 按 result 设 disabled；状态条短标"失败·可重试/需改输入/原因待查"，详细原因写 retryHint，别只显示 unknown。
+- **文件清单类 innerHTML 一律过 esc()。** loadInbox/loadClips/showHistory 之前直接拼文件名/路径/主题，特殊字符会破坏 DOM。成片卡片按钮的 onclick 参数仍是先 JSON.stringify 再 esc()。
 
 ## 八、环境约束
 

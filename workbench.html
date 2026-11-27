@@ -19,7 +19,8 @@ h1 span{color:var(--accent)}
 .sub{color:var(--ink3);font-size:12px}
 .local{display:inline-flex;align-items:center;gap:6px;color:var(--ok);font-size:12px;border:1px solid var(--line);padding:3px 10px;border-radius:20px}
 .dot{width:6px;height:6px;background:var(--ok);border-radius:50%}
-.tabs{display:flex;gap:4px;margin-bottom:22px;border-bottom:1px solid var(--line)}
+.tabs{display:flex;gap:4px;margin-bottom:22px;border-bottom:1px solid var(--line);overflow-x:auto;white-space:nowrap;-webkit-overflow-scrolling:touch}
+.tabs::-webkit-scrollbar{height:4px}
 .tab{background:none;border:none;color:var(--ink2);padding:10px 20px;cursor:pointer;font-size:14px;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tab:hover{color:var(--ink)}
 .tab.on{color:var(--accent);border-bottom-color:var(--accent)}
@@ -114,6 +115,7 @@ summary::-webkit-details-marker{color:var(--accent)}
   <button class="tab" data-p="tools">剪辑工具</button>
   <button class="tab" data-p="lib">成片库</button>
   <button class="tab" data-p="assetlib">素材库</button>
+  <a class="tab" href="/help" target="_blank" style="margin-left:auto;text-decoration:none">帮助</a>
 </div>
 
 <!-- 新手模式 -->
@@ -301,10 +303,10 @@ summary::-webkit-details-marker{color:var(--accent)}
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="brandEnabled" style="width:auto"> 启用品牌化</label>
         <div class="row" style="margin-top:8px">
           <div><label>品牌名</label><input type="text" id="brandName" placeholder="比如：智灵泉"></div>
-          <div><label>品牌主色（关键词色）</label><input type="text" id="brandColor" placeholder="#C9A27A"></div>
+          <div><label>品牌主色（关键词色）</label><input type="text" id="brandColor" placeholder="#C9A27A"> <span id="brandColorPreview" style="display:inline-block;width:16px;height:16px;border:1px solid var(--line);border-radius:3px;vertical-align:middle;background:#C9A27A"></span></div>
         </div>
         <div class="row" style="margin-top:8px">
-          <div><label>辅助色（逐字高亮）</label><input type="text" id="brandColor2" placeholder="#00FF00"></div>
+          <div><label>辅助色（逐字高亮）</label><input type="text" id="brandColor2" placeholder="#00FF00"> <span id="brandColor2Preview" style="display:inline-block;width:16px;height:16px;border:1px solid var(--line);border-radius:3px;vertical-align:middle;background:#00FF00"></span></div>
           <div><label>Logo 文件（png，留空不加）</label><input type="text" id="brandLogo" placeholder="品牌/logo.png"></div>
         </div>
         <div class="row" style="margin-top:8px">
@@ -317,14 +319,14 @@ summary::-webkit-details-marker{color:var(--accent)}
       <div class="card">
         <h2>去静音</h2>
         <div class="hint">删掉视频里的静音片段，文件在原地生成 _ALTERED 后缀</div>
-        <label>视频完整路径</label>
+        <label>视频路径（点选或粘贴相对路径）</label>
         <input type="text" list="fileList" id="silvideo" placeholder="C:\path\to\video.mp4">
         <div class="actions"><button onclick="run('silence')">开始处理</button></div>
       </div>
       <div class="card">
         <h2>按字幕剪辑</h2>
-        <div class="hint">识别语音自动剪掉停顿/口误</div>
-        <label>视频完整路径</label>
+        <div class="hint">识别语音自动剪掉停顿/口误。<b style="color:#b26a00">首次使用需下载语音模型约 460MB</b>，之后离线可用。</div>
+        <label>视频路径（点选或粘贴相对路径）</label>
         <input type="text" list="fileList" id="acvideo" placeholder="C:\path\to\video.mp4">
         <div class="actions"><button onclick="run('autocut')">开始处理</button></div>
       </div>
@@ -338,17 +340,21 @@ summary::-webkit-details-marker{color:var(--accent)}
       <div class="card">
         <h2>出片体检（QC）</h2>
         <div class="hint">技术体检：结构/响度/黑帧/字幕逐项核对，出一张12宫格接触表一眼看全片。<br>观感体检：判断好不好看——画面重复/节奏拖沓/运镜晃/曝光，给可解释的分数并指出差在哪、在几秒。</div>
-        <label>成片完整路径</label><input type="text" list="fileList" id="qcvideo" placeholder="C:\path\to\成片.mp4">
+        <label>成片路径（点选或粘贴相对路径）</label><input type="text" list="fileList" id="qcvideo" placeholder="C:\path\to\成片.mp4">
         <div class="actions"><button class="ghost" onclick="run('qc')">技术体检</button><button class="ghost" onclick="run('qc_look')">观感体检</button><button class="ghost" onclick="run('qc_pair')">画面对配</button><button class="ghost" onclick="run('qc_script')">文案体检</button></div>
         <div id="doubtBox" style="display:none;margin-top:12px">
           <div class="hint" style="color:#b26a00">画面对配存疑句（打开扫一眼，对得上就忽略，对不上换素材）：</div>
           <img id="doubtImg" style="max-width:100%;border:1px solid #d8dee9;border-radius:8px" alt="存疑句抽帧核对图">
         </div>
+        <div id="contactBox" style="display:none;margin-top:12px">
+          <div class="hint">12 宫格接触表（一眼扫全片， technical QC 自动生成）：</div>
+          <img id="contactImg" style="max-width:100%;border:1px solid #d8dee9;border-radius:8px" alt="全片接触表">
+        </div>
       </div>
       <div class="card">
         <h2>镜头摘要 · Top-K 集锦</h2>
         <div class="hint">长素材按固定时长分块算运动量，自动挑最精彩的几块拼成短片。</div>
-        <label>素材完整路径</label><input type="text" list="fileList" id="shotvideo" placeholder="C:\path\to\素材.mp4">
+        <label>素材路径（点选或粘贴相对路径）</label><input type="text" list="fileList" id="shotvideo" placeholder="C:\path\to\素材.mp4">
         <div class="row" style="margin-top:8px">
           <div><label>每块秒数 <span id="shotblockv">20</span></label><input type="range" id="shotblock" min="5" max="40" step="5" value="20" style="width:100%" oninput="$('shotblockv').textContent=this.value"></div>
           <div><label>选几块 <span id="shotkv">3</span></label><input type="range" id="shotk" min="1" max="8" step="1" value="3" style="width:100%" oninput="$('shotkv').textContent=this.value"></div>
@@ -358,7 +364,7 @@ summary::-webkit-details-marker{color:var(--accent)}
       <div class="card">
         <h2>聚合收款码叠加</h2>
         <div class="hint">在收银台实拍画面上叠一块「微信/支付宝/抖音/银联」聚合码立牌，补上真实素材里没有聚合码的缺口。纯本地合成，不连网。先生成码牌图，再叠到视频上。</div>
-        <label>收银台视频完整路径</label><input type="text" list="fileList" id="plvideo" placeholder="C:\path\to\收银台.mp4">
+        <label>收银台视频路径（点选或粘贴相对路径）</label><input type="text" list="fileList" id="plvideo" placeholder="C:\path\to\收银台.mp4">
         <div class="row" style="margin-top:8px">
           <div><label>横向位置 <span id="plxv">58</span>%</label><input type="range" id="plx" min="0" max="90" step="1" value="58" style="width:100%" oninput="$('plxv').textContent=this.value"></div>
           <div><label>纵向位置 <span id="plyv">24</span>%</label><input type="range" id="ply" min="0" max="80" step="1" value="24" style="width:100%" oninput="$('plyv').textContent=this.value"></div>
@@ -369,7 +375,7 @@ summary::-webkit-details-marker{color:var(--accent)}
       <div class="card">
         <h2>画面识别建索引</h2>
         <div class="hint">用本地 CLIP 模型逐段抽帧识别素材画面内容，生成视觉索引：给每段打画面标签，并自动找出画面实质重复的素材（同一段片换个文件名也能揪出来）。首次需下载模型约 1 分钟，之后全离线。语义化命名的素材仍优先按文件名匹配，画面识别用于补充标签和去重。</div>
-        <label>素材文件夹</label><input type="text" id="visfolder" value="vlog/clips/抖音支付精准" placeholder="vlog\clips\素材夹">
+        <label>素材文件夹</label><input type="text" id="visfolder" value="vlog/clips" placeholder="vlog\clips\素材夹">
         <div class="actions"><button class="ghost" onclick="run('vision')">识别并建索引</button></div>
       </div>
     </div>
@@ -377,7 +383,7 @@ summary::-webkit-details-marker{color:var(--accent)}
       <h2>运行日志</h2>
       <div class="status"><span id="tstat" class="badge">空闲</span><span id="telapsed"></span></div>
       <div id="tlog" class="logbox">等待任务…</div>
-      <div class="actions" style="margin-top:8px"><button class="ghost" onclick="retryTask()">重试上次失败任务</button><span id="retryHint" class="note"></span></div>
+      <div class="actions" style="margin-top:8px"><button class="ghost" id="retryBtn" disabled onclick="retryTask()">重试上次失败任务</button><span id="retryHint" class="note"></span></div>
     </div>
   </div>
 </div>
@@ -397,7 +403,7 @@ summary::-webkit-details-marker{color:var(--accent)}
   <div class="card">
     <h2>发布素材包</h2>
     <div class="hint">一条成片一次出齐：9:16 竖屏 + 16:9 横屏 + 1:1 方屏（横转竖用模糊铺底不裁画面）+ 3 张封面 + 标题/简介/话题文案 + ZIP。纯本地。</div>
-    <label>成片完整路径</label><input type="text" list="fileList" id="pubvideo" placeholder="C:\path\to\成片.mp4">
+    <label>成片路径（点选或粘贴相对路径）</label><input type="text" list="fileList" id="pubvideo" placeholder="C:\path\to\成片.mp4">
     <div class="status"><span id="libstat" class="badge">待命</span><span id="libelapsed"></span></div>
     <div class="actions"><button class="ghost" onclick="run('publish')">生成发布包</button></div>
     <pre id="liblog" class="log" style="display:none;margin-top:10px;max-height:220px"></pre>
@@ -433,12 +439,15 @@ summary::-webkit-details-marker{color:var(--accent)}
 const $=id=>document.getElementById(id);
 // 路径输入：去掉两端空白和从资源管理器复制时带的引号，否则拼进命令会失败
 const pv=id=>{const e=$(id);return e?e.value.trim().replace(/^["']+|["']+$/g,''):'';};
-document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+function gotoPage(p){
+  const t=document.querySelector('.tab[data-p="'+p+'"]'); if(!t)return;
   document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
-  t.classList.add('on'); $(t.dataset.p).classList.add('on');
-  if(t.dataset.p==='assetlib')loadAssetLib();
-});
+  t.classList.add('on'); $(p).classList.add('on');
+  if(p==='assetlib')loadAssetLib();
+  if(p==='lib')loadOutputs();
+}
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>gotoPage(t.dataset.p));
 let LIB=null;
 async function loadAssetLib(){
   try{
@@ -566,7 +575,7 @@ async function loadInbox(){
   const d=await (await fetch('/api/inbox')).json();
   const box=$('inboxList');
   if(d.count===0){box.innerHTML='<span class="empty">投料口还是空的。点上面「打开投料口文件夹」，把视频复制进去。</span>';return;}
-  box.innerHTML=d.files.map(f=>`<span class="chip">${f.name} · ${f.mb}MB</span>`).join('')+
+  box.innerHTML=d.files.map(f=>`<span class="chip">${esc(f.name)} · ${f.mb}MB</span>`).join('')+
     `<div class="note" style="width:100%">共 ${d.count} 段素材</div>`;
 }
 async function runOneClick(){
@@ -579,8 +588,9 @@ async function runOneClick(){
     body:JSON.stringify({kind:'oneclick'})})).json();
   if(!r.ok){alert(r.msg||'启动失败');$('estat').textContent='待命';$('estat').className='badge';}
 }
-function runVlog(){
+async function runVlog(){
   const b=(x)=>x.checked?'true':'false';
+  await persistSettings();
   run($('vdir').value,{
     folder:pv('vfolder')||'vlog/clips',
     bgm_vol:$('bgmvol').value, transition:$('transition').value,
@@ -593,10 +603,12 @@ async function runMix(){
   // 标签写着"自动保存到 script.txt"，就必须在出片前真的保存——
   // 以前只改了文本框没写文件，点"开始生成"出的还是旧文案。
   await saveScript(false);
+  await persistSettings();   // 音色等设置同样先落盘（审查第12条）
   run('mix',{scene:$('mscene').value,style:$('mstyle').value,folder:pv('mfolder')||'mixcut/clips'});
 }
 async function runBatch(){
   await saveScript(false);
+  await persistSettings();
   run('batch',{folder:pv('mfolder')||'vlog/clips'});
 }
 function runWriter(){ run('writer'); }
@@ -632,32 +644,44 @@ async function poll(){
     const s=await (await fetch('/api/status')).json();
     const sb=$('stopBtn'); if(sb) sb.style.display = s.running?'inline-block':'none';
     await loadQueue();
-    // 用 curKind（英文任务 kind）查日志框；s.task 是中文名，查 logIds 会落空写进 vlog 框
-    const box=$(logIds[curKind]||'vloglog');
+    // 用任务自己的 kind 查日志框，不用当前停留的页 curKind——用户在别的页点任务，
+    // 或跑着切了页，日志必须回写任务所属页（审查第13条）。s.kind 来自后端 status。
+    const taskKind = s.kind || curKind;
+    const box=$(logIds[taskKind]||logIds[curKind]||'vloglog');
     if(s.task){
       box.textContent=s.logs.join('\n');
       // 新手模式：单独更新自己的状态条
       if(s.task==='新手一键出片'){
-        $('elog').textContent=s.logs.join('\n'); $('elog').scrollTop=$('elog').scrollHeight;
+        $('elog').textContent=s.logs.join('\n');
+        if($('elog').scrollHeight - $('elog').scrollTop - $('elog').clientHeight < 30) $('elog').scrollTop=$('elog').scrollHeight;
         if(s.running){$('estat').textContent='出片中';$('estat').className='badge run';$('etask').textContent='正在剪辑，请稍候…';}
         else{
           const ok=s.result==='ok';
           $('estat').textContent=ok?'出片完成':'失败';$('estat').className='badge '+(ok?'done':'fail');
-          $('etask').textContent=ok?('已存入成片库 · '+(s.archive||'')):('出错：'+(s.error_msg||'看左边日志'));
+          if(ok){
+            const nm=s.archive||'';
+            $('etask').innerHTML='已存入成片库 · '+esc(nm)+' <button class="mini" onclick="gotoPage(\'lib\')">去成片库看</button>';
+          }else{
+            $('etask').textContent='出错：'+(s.error_msg||'看左边日志');
+          }
           if(ok){loadOutputs();}
         }
       }
-      box.scrollTop=box.scrollHeight;
-      if(s.running){setStat(curKind,'运行中','run');}
+      // 日志只在用户本来就贴着底部 (<30px) 时自动滚；回看历史时被强拽到底最烦（审查第10条）
+      if(box.scrollHeight - box.scrollTop - box.clientHeight < 30) box.scrollTop=box.scrollHeight;
+      if(s.running){setStat(taskKind,'运行中','run');}
       else{
         const ok=s.result==='ok' || (s.result===null && s.returncode===0);
         // 只有真正归档的任务才说"已归档"。去静音/QC/去重等工具任务也会 result=ok，
         // 但没有 archive，以前一律写"已归档"是误导（审查第4/7条）。
-        const successText = ok ? (s.archive ? '已归档' : '已完成') : ('失败'+(s.error_class==='retryable'?'(可重试)':''));
-        setStat(curKind, successText, ok?'done':'fail');
-        const rh=$('retryHint'); if(rh) rh.textContent = s.error_msg||'';
+        // 状态条保持短；失败原因写进旁边的 retryHint，别只丢一个 unknown（审查第21条）
+        const clsTxt = s.error_class==='retryable'?'可重试':s.error_class==='fatal'?'需改输入':'原因待查';
+        const successText = ok ? (s.archive ? '已归档' : '已完成') : ('失败'+(s.error_class?'·'+clsTxt:''));
+        setStat(taskKind, successText, ok?'done':'fail');
+        const rh=$('retryHint'); if(rh) rh.textContent = (s.error_class?('['+clsTxt+'] '):'')+(s.error_msg||'');
+        const rb=$('retryBtn'); if(rb) rb.disabled = ok;  // 成功/没失败时禁用，别让人空点
         // 完成回调只跑一次（用 task+时间戳区分重跑），别每秒重复 fetch
-        const doneKey=curKind+'|'+s.stamp;
+        const doneKey=taskKind+'|'+s.stamp;
         if(doneKey!==_lastDoneTask){
           _lastDoneTask=doneKey;
           // 画面对配：直接读报告，有存疑句才显示核对图（不靠 HEAD 探测，后端不支持）
@@ -671,6 +695,13 @@ async function poll(){
               }else{ $('doubtBox').style.display='none'; }
             });
           } else if(s.task!=='画面对配自检'){ $('doubtBox').style.display='none'; }
+          // 技术体检完成：显示 12 宫格接触表（QC 最大卖点，以前界面根本看不到）
+          if(taskKind==='qc' && ok){
+            $('contactImg').src='/api/tmpimg?name='+encodeURIComponent('接触表.png')+'&t='+Date.now();
+            $('contactBox').style.display='block';
+          } else if(taskKind!=='qc'){ $('contactBox').style.display='none'; }
+          // 决策表生成完成：自动刷新列表，不用再手点"刷新列表"（审查第9条）
+          if(taskKind==='edl_make' && ok){ loadEdls(); }
           if(ok){loadOutputs();}
           // AI 写文案完成后必须刷新文本框：它写的是 mixcut/script.txt，
           // 文本框还是旧内容的话，用户一点"保存文案"就把 AI 稿覆盖回去了。
@@ -681,7 +712,7 @@ async function poll(){
         }
       }
       // 用时条按英文 curKind 查注册表，不拿中文任务名比英文 kind（那样永远命中不到）
-      const el=$((TASKS[curKind]||{}).el);
+      const el=$((TASKS[taskKind]||{}).el);
       if(el) el.textContent=s.elapsed?('用时 '+s.elapsed+'s'):'';
     }
   }catch(e){}
@@ -715,7 +746,7 @@ function edlRender(o){
 async function loadClips(){
   const folder=($('vfolder')?$('vfolder').value.trim():'')||'vlog/clips';
   const list=await (await fetch('/api/clips?folder='+encodeURIComponent(folder))).json();
-  $('vclips').innerHTML=list.length?list.map(c=>`<span class="chip">${c.name} · ${c.size}MB</span>`).join(''):'<div class="empty">'+folder+' 里还没有素材</div>';
+  $('vclips').innerHTML=list.length?list.map(c=>`<span class="chip">${esc(c.name)} · ${c.size}MB</span>`).join(''):'<div class="empty">'+esc(folder)+' 里还没有素材</div>';
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function loadOutputs(){
@@ -728,7 +759,10 @@ async function loadOutputs(){
     // onclick 参数：先 JSON 序列化成带引号的 JS 字符串字面量，再整体做 HTML 转义。
     // 浏览器解析属性时实体还原为 showHistory("原文件名")；不额外套单引号，含引号的名字也不破坏语法、不执行脚本。
     const arg=esc(JSON.stringify(o.name)), uarg=esc(JSON.stringify(o.url));
+    const parg=esc(JSON.stringify(o.path||''));
     const dl=`<a class="mini" href="${url}" download>下载</a>`;
+    // 发素材包：直接把成片磁盘路径填进发布框，不用手输（审查第14条）
+    const pub=`<button class="mini" onclick="sendToPublish(${parg})">发素材包</button>`;
     const ns=o.nosub?`<a class="mini" href="${esc(o.nosub)}" download>下无字幕版</a>`:'';
     const more=o.folder==='projects'?`<button class="mini" onclick="toggleMore(this)">更多</button>
       <div class="ops2" style="display:none">
@@ -746,9 +780,14 @@ async function loadOutputs(){
       <div class="ops">
         <button class="mini" onclick="play(${uarg})">播放</button>
         ${o.folder==='projects'?`<button class="mini" onclick="showHistory(${arg})">看记录</button>`:''}
-        ${dl}${more}
+        ${pub}${dl}${more}
       </div></div>
     </div>`}).join(''):'<div class="empty">还没有成片，先去生成一个</div>';
+}
+function sendToPublish(path){
+  const el=$('pubvideo'); if(el&&path) el.value=path;
+  gotoPage('lib');
+  if(el) el.scrollIntoView({behavior:'smooth'});
 }
 function toggleMore(btn){
   const box=btn.parentElement.querySelector('.ops2');
@@ -758,17 +797,17 @@ function play(url){$('playvideo').src=url;$('player').style.display='block';$('p
 async function showHistory(name){
   const list=await (await fetch('/api/history?name='+encodeURIComponent(name))).json();
   const p=$('historyPanel'); p.style.display='block';
-  if(!list.length){p.innerHTML='<b>「'+name+'」</b>：没有记录（这条片是改记录功能之前生成的）';return;}
+  if(!list.length){p.innerHTML='<b>「'+esc(name)+'」</b>：没有记录（这条片是改记录功能之前生成的）';return;}
   const r=list[0];
-  const lines=[`<b>「${name}」的出片记录</b>`,
-    `出片时间：${r.time}`,
-    `任务类型：${r.task||'—'}`,
-    `主题：${r.topic||'—'}`,
-    `素材文件夹：${r.folder||'—'}`];
+  const lines=[`<b>「${esc(name)}」的出片记录</b>`,
+    `出片时间：${esc(r.time)}`,
+    `任务类型：${esc(r.task||'—')}`,
+    `主题：${esc(r.topic||'—')}`,
+    `素材文件夹：${esc(r.folder||'—')}`];
   const br=r.brand||{};
-  if(br.enabled)lines.push(`品牌：${br.name||'未命名'} · 主色 ${br.color||'—'} · logo ${br.logo||'无'}`);
+  if(br.enabled)lines.push(`品牌：${esc(br.name||'未命名')} · 主色 ${esc(br.color||'—')} · logo ${esc(br.logo||'无')}`);
   const pr=r.params||{};
-  if(Object.keys(pr).length)lines.push(`参数：${JSON.stringify(pr)}`);
+  if(Object.keys(pr).length)lines.push(`参数：${esc(JSON.stringify(pr))}`);
   p.innerHTML=lines.join('<br>');
   p.scrollIntoView({behavior:'smooth'});
 }
@@ -860,12 +899,29 @@ function collectSettings(){
   SETTINGS.voice.pitch=(vp>=0?'+':'')+vp+'Hz';
   return SETTINGS;
 }
-async function saveSettings(){
+async function persistSettings(){
+  // 静默把界面上所有设置（含音色）写回 settings.json。出片前调一次，
+  // 用户改了音色不用先点"保存音色设置"——改了直接生效（审查第12条）。
   await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:collectSettings()})});
+}
+async function saveSettings(){
+  await persistSettings();
   alert('音色/字幕设置已保存到 settings.json');
 }
+// 音色/字幕控件改动立即落盘，避免"改了没保存就生成"的静默丢失
+['vmode','vvoice','vrate','vpitch','mscene','mstyle','atemplate'].forEach(id=>{
+  const el=$(id); if(el) el.addEventListener('change',()=>persistSettings());
+});
 // ===== 品牌设置（客户 logo + 配色）=====
+function updateBrandPreview(){
+  const c=$('brandColor'), c2=$('brandColor2');
+  const ok=/^#[0-9a-fA-F]{6}$/;
+  if(c&&$('brandColorPreview')) $('brandColorPreview').style.background=ok.test(c.value.trim())?c.value.trim():'transparent';
+  if(c2&&$('brandColor2Preview')) $('brandColor2Preview').style.background=ok.test(c2.value.trim())?c2.value.trim():'transparent';
+}
+['brandColor','brandColor2'].forEach(id=>{const el=$(id);if(el)el.addEventListener('input',updateBrandPreview);});
 function loadBrand(){
+  updateBrandPreview();
   const b=(SETTINGS.brand)||{};
   if($('brandEnabled'))$('brandEnabled').checked=!!b.enabled;
   if($('brandName'))$('brandName').value=b.name||'';
@@ -876,11 +932,17 @@ function loadBrand(){
   if($('brandSize'))$('brandSize').value=b.logo_size?Math.round(b.logo_size*100):16;
 }
 async function saveBrand(){
+  const color=$('brandColor').value.trim()||'#C9A27A';
+  const color2=$('brandColor2').value.trim()||'#00FF00';
+  const hex=/^#[0-9a-fA-F]{6}$/;
+  if(!hex.test(color)||!hex.test(color2)){
+    $('brandHint').textContent='颜色要写 #RRGGBB 格式，比如 #C9A27A'; return;
+  }
   const brand={
     enabled:$('brandEnabled').checked,
     name:$('brandName').value.trim(),
-    color:$('brandColor').value.trim()||'#C9A27A',
-    color2:$('brandColor2').value.trim()||'#00FF00',
+    color:color,
+    color2:color2,
     logo:$('brandLogo').value.trim(),
     logo_pos:$('brandPos').value,
     logo_size:(+$('brandSize').value||16)/100,

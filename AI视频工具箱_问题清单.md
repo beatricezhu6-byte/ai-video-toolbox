@@ -390,3 +390,26 @@ exit=0
 | 三.3 去静音日志噪音 | silence 加 `--no-open`；run_task 过滤 ETA/█/⏳/Warning! 行 | 日志只剩关键步骤+[完成]成功，无英文噪音 |
 
 回归：HTML id 无重复、JS/Python 语法过、5 接口全 200。测试状态已还原清理。
+
+---
+
+## 十、审查清单剩余 14 项（2026-11-27）
+
+| # | 项 | 修法 | 验收 |
+|---|---|---|---|
+| 8 | QC接触表显示 | QC卡片加 contactImg，完成回调 taskKind==='qc' 显示 | 真跑QC，接触表PNG 784KB 可取 |
+| 9 | EDL自动刷新 | 完成回调 taskKind==='edl_make' 调 loadEdls | 真跑EDL ok、kind=edl_make |
+| 10 | 日志强制滚 | 距底<30px 才滚（poll+新手页） | 静态确认 |
+| 11 | 帮助入口 | /help 路由→help.html + tabs链接 | /help 200 |
+| 12 | 音色自动保存 | persistSettings() 出片前落盘 + change 自动存 | 静态确认 |
+| 13 | 日志串页 | status 返回 current_kind，前端 s.kind\|\|curKind 路由 | 真跑 silence kind 正确 |
+| 14 | 完成入口/卡片发布 | gotoPage()+去成片库按钮+发素材包填入路径 | 静态确认 |
+| 15 | 路径选择 | 6处标签改"点选或粘贴相对路径" | 界面文案确认 |
+| 16 | 移动端tab溢出 | .tabs overflow-x:auto | CSS确认 |
+| 17 | 460MB提示 | 按字幕剪辑加首次下载提示 | 界面确认 |
+| 18 | 默认目录去客户化 | visfolder 默认 vlog/clips | 确认 |
+| 19 | 转义 | loadInbox/loadClips/showHistory 过 esc() | 静态确认 |
+| 20 | 品牌校验预览 | 颜色#RRGGBB双校验+logo存在校验+色块预览 | 非法400/合法200 |
+| 21 | 重试按钮/unknown | 无失败禁用+中文分类原因 | 静态确认 |
+
+回归：107 id 无重复、JS/Python 语法过、8接口全200。测试状态已还原清理。

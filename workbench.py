@@ -31,6 +31,7 @@ state = {
     "returncode": None,
     "result": None,     # ok / fail
     "archive": None,    # 归档文件名
+    "current_kind": None,  # 当前任务的英文 kind，前端据此把日志写回正确页面（防切页串页）
     "last": None,       # 上次任务的 {cmd,name,env,error_class,msg}，供重试
 }
 state_lock = threading.Lock()
@@ -51,7 +52,7 @@ def log(line):
             state["logs"] = state["logs"][-500:]
 
 
-def run_task(cmd, task_name, extra_env=None, context=None):
+def run_task(cmd, task_name, extra_env=None, context=None, kind=None):
     """后台跑一个子进程，实时把 stdout/stderr 收到日志。
     context: 归档成功后写进项目记录（folder/topic/params）。"""
     # 注意：不能在持 state_lock 时调用 log()——log() 内部也要拿同一把不可重入锁，
@@ -67,6 +68,7 @@ def run_task(cmd, task_name, extra_env=None, context=None):
             return
         state["running"] = True
         state["task"] = task_name
+        state["current_kind"] = kind
         state["logs"] = []
         state["start"] = time.time()
         state["end"] = None      # 完成时冻结用时，别让"已归档 用时"一直涨
@@ -260,7 +262,7 @@ def run_task(cmd, task_name, extra_env=None, context=None):
             state["result"] = "ok" if ok else "fail"
             state["end"] = time.time()   # 冻结用时
             state["last"] = {"cmd": cmd, "name": task_name, "env": extra_env,
-                             "context": context,
+                             "context": context, "kind": kind,
                              "error_class": err_cls, "error_msg": err_msg, "ok": ok}
         log(f"[完成] {'成功' if ok else '失败'}")
     except Exception as e:
@@ -278,13 +280,13 @@ def run_task(cmd, task_name, extra_env=None, context=None):
 
 # ============ 任务队列 ============
 # 保留 run_task 原样（死锁/停止/归档修复都在里面），只在它外面包一层串行 worker。
-def enqueue(cmd, task_name, extra_env=None, context=None):
+def enqueue(cmd, task_name, extra_env=None, context=None, kind=None):
     """把任务放进队列，返回任务 id。worker 会按顺序一个一个跑。"""
     with queue_lock:
         _task_seq[0] += 1
         tid = _task_seq[0]
         task_queue.append({"id": tid, "cmd": cmd, "name": task_name,
-                           "env": extra_env, "context": context})
+                           "env": extra_env, "context": context, "kind": kind})
         _queue_halt[0] = False   # 有新任务进来，解除之前「停止」的拦截
     return tid
 
@@ -322,7 +324,7 @@ def queue_worker():
                 continue
         with state_lock:
             state["cur_id"] = task["id"]
-        run_task(task["cmd"], task["name"], task["env"], task["context"])
+        run_task(task["cmd"], task["name"], task["env"], task["context"], task.get("kind"))
         # 一个任务跑完，记一条历史快照（供列表回看）
         with state_lock:
             snap = {
@@ -628,6 +630,12 @@ class Handler(BaseHTTPRequestHandler):
         path = u.path
         if path in ("/", "/index.html"):
             self._file(ROOT / "workbench.html", "text/html; charset=utf-8")
+        elif path == "/help":
+            h = ROOT / "help.html"
+            if h.is_file():
+                self._file(h, "text/html; charset=utf-8")
+            else:
+                self.send_error(404)
         elif path == "/api/health":
             # 轻量环境自检：只查关键文件/依赖是否就绪，首页指示灯用。
             # 不跑 check_env 全量（那是安装时用的，慢）。
@@ -649,6 +657,7 @@ class Handler(BaseHTTPRequestHandler):
                     "running": state["running"], "task": state["task"],
                     "logs": list(state["logs"][-80:]), "returncode": state["returncode"],
                     "result": state["result"], "archive": state["archive"],
+                    "kind": state.get("current_kind"),
                     "error_class": (state["last"] or {}).get("error_class"),
                     "error_msg": (state["last"] or {}).get("error_msg"),
                     "elapsed": round((state["end"] or time.time()) - state["start"], 1) if state["start"] else 0,
@@ -866,7 +875,7 @@ class Handler(BaseHTTPRequestHandler):
             context = {"folder": data.get("folder") or _p.get("folder"),
                        "topic": data.get("topic") or _p.get("topic"),
                        "params": _p or None}
-            tid = enqueue(cmds[kind], names[kind], extra_env, context)
+            tid = enqueue(cmds[kind], names[kind], extra_env, context, kind=kind)
             with queue_lock:
                 ahead = len(task_queue) - 1
             self._json({"ok": True, "id": tid, "queued": ahead})
@@ -918,7 +927,7 @@ class Handler(BaseHTTPRequestHandler):
             if state["running"]:
                 self._json({"ok": False, "msg": "有任务正在运行"}, 400)
                 return
-            enqueue(last["cmd"], last["name"], last.get("env"), last.get("context"))
+            enqueue(last["cmd"], last["name"], last.get("env"), last.get("context"), kind=last.get("kind"))
             self._json({"ok": True})
         elif path == "/api/golden/set":
             ok, msg = set_golden(data.get("name", ""))
@@ -930,6 +939,22 @@ class Handler(BaseHTTPRequestHandler):
             import config_store
             cfg = data.get("config", {})
             if isinstance(cfg, dict):
+                # 品牌配置保存前先校验，别等出片才发现颜色写错/logo 不存在（审查第20条）
+                brand = cfg.get("brand")
+                if isinstance(brand, dict):
+                    import re as _re
+                    for key in ("color", "color2"):
+                        v = brand.get(key)
+                        if v and not _re.fullmatch(r"#[0-9a-fA-F]{6}", str(v)):
+                            self._json({"ok": False, "msg": f"{key} 要写 #RRGGBB 格式，如 #C9A27A"}, 400)
+                            return
+                    logo = str(brand.get("logo") or "").strip()
+                    if logo:
+                        # logo 允许 "品牌/logo.png" 或纯文件名（默认在品牌文件夹）
+                        lp = (ROOT / logo) if ("/" in logo or "\\" in logo) else (ROOT / "品牌" / logo)
+                        if not lp.is_file():
+                            self._json({"ok": False, "msg": f"logo 文件不存在：{logo}（放到品牌文件夹）"}, 400)
+                            return
                 # 合并保存：前端可能只提交一部分（如只改 subtitle.template），
                 # 不能因此抹掉 vlog/voice 等其它配置（曾被局部POST覆盖过）
                 config_store.save(cfg, merge=True)
