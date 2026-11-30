@@ -63,3 +63,22 @@ mixcut/script_final_镜头表.json
 
 # 项目数据，不入库
 .workbuddy/
+
+# 环境变量 / 密钥（勿入库）
+.env
+.env.*
+
+# 通用输出目录
+out/
+output/
+outputs/
+
+# 模型文件（大体积，用 download.bat 获取）
+*.safetensors
+*.bin
+models/
+
+# 本地媒体（未被上面规则覆盖的）
+*.mp4
+*.mov
+*.mp3

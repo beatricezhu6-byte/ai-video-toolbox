@@ -1,5 +1,27 @@
 # AI 视频工具箱
 
+[![Python 3.11](https://img.shields.io/badge/Python-3.11-blue)](https://www.python.org/downloads/release/python-3110/)
+[![Local-first](https://img.shields.io/badge/local--first-offline-green)](#)
+[![Windows](https://img.shields.io/badge/Windows-10%2F11-lightgrey)](#)
+
+> **AI Video Toolbox** — a local, offline-first AI video auto-editing toolbox for Windows (Python 3.11).
+> Drop in your clips and get a finished video: VLOG auto-editing, script-to-video with TTS and
+> word-by-word highlighted subtitles, subtitle-based cutting, and a local web workbench.
+> Everything runs on your own machine; footage and data never leave it.
+> （中文说明见下文 — full guide in Chinese below.)
+
+## 目录
+
+- [功能](#功能)
+- [第一次用？只看这里（新手模式）](#第一次用只看这里新手模式)
+- [快速开始（一键）](#快速开始一键)
+- [参数在哪改（只看这一处）](#参数在哪改只看这一处)
+- [一条龙：素材 → 竖屏成片（完全离线）](#一条龙素材--竖屏成片完全离线)
+- [目录说明](#目录说明)
+- [用法示例](#用法示例)
+- [许可](#许可)
+
+
 本地私有化的 AI 视频自动剪辑工具箱。全部在本机运行，不依赖任何剪辑平台，素材和数据不出本机。
 
 ## 功能
