@@ -1,0 +1,84 @@
+# 虚拟环境 / 依赖
+.venv/
+__pycache__/
+*.pyc
+
+# 大体积二进制（超 GitHub 100MB 限制，用对应 download.bat 下载）
+*.exe
+*.7z
+*.gguf
+*.zip
+LLMLocal/*.dll
+
+# 临时文件 / 日志 / 测试产物
+_tmp/
+.playwright-cli/
+*.log
+fp_*.png
+real_prev_*.png
+pexels_*.html
+字幕样张对比.png
+
+# 素材与成片（体积大，且含第三方素材）
+real_clips/
+vlog/clips/
+vlog/real_faces/
+vlog/_tmp/
+vlog/*.mp4
+vlog/*.mp3
+projects/
+mixcut/*.mp4
+mixcut/clips/
+TTS_Clone/*.7z
+
+# 第三方测试素材（不分发，版权归原作者）
+vlog/tan店/*.mp4
+vlog/tan店/*.png
+
+# moviepy 临时音频
+*TEMP_MPY_wvf_snd.mp4
+
+# MeloTTS 第三方源码/样音（体积大，用下载脚本获取）
+_tts/melotts/
+_tts/*.wav
+_tts/*.zip
+
+# 汇报页（每周新建，不进仓库；本地保留）
+*汇报*.html
+
+# 测试生成的拼接清单（含本机绝对路径，不入库）
+_tts/_concat.txt
+_tts/_passion_concat.txt
+
+# 旧截图 / 历史文案草稿（不对外）
+assets/real_*.jpg
+assets/real_码牌叠加成片.png
+mixcut/script_备份*.txt
+mixcut/script_探店vlog.txt
+
+# 运行时生成的缓存/字幕表/镜头表（每次出片重写，不入库）
+jieba.cache
+mixcut/script_final.ass
+mixcut/script_final_镜头表.json
+
+# 项目数据，不入库
+.workbuddy/
+
+# 环境变量 / 密钥（勿入库）
+.env
+.env.*
+
+# 通用输出目录
+out/
+output/
+outputs/
+
+# 模型文件（大体积，用 download.bat 获取）
+*.safetensors
+*.bin
+models/
+
+# 本地媒体（未被上面规则覆盖的）
+*.mp4
+*.mov
+*.mp3
